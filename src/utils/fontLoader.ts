@@ -264,10 +264,18 @@ export async function loadLocalFontFromBuffer(params: {
   relativePath: string;
   fileSizeBytes: number;
   storageKey: string;
+  diskPath?: string;
   indexSeed: number;
 }): Promise<FontStyleVariant> {
-  const { buffer, fileName, relativePath, fileSizeBytes, storageKey, indexSeed } =
-    params;
+  const {
+    buffer,
+    fileName,
+    relativePath,
+    fileSizeBytes,
+    storageKey,
+    diskPath,
+    indexSeed,
+  } = params;
   const format = getFontFormat(fileName);
   const uniqueCssFamily = `LocalTypeFolio_${Date.now()}_${indexSeed}_${Math.random()
     .toString(36)
@@ -441,6 +449,7 @@ export async function loadLocalFontFromBuffer(params: {
     relativePath,
     fileSizeBytes,
     storageKey,
+    diskPath,
     metadata,
     opentypeFont: parsedFont,
   };

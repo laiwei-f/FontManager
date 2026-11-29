@@ -381,7 +381,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }}
                 className="text-red-600 dark:text-red-400 font-medium underline underline-offset-2 cursor-pointer"
               >
-                确认清空缓存
+                确认清除路径
               </button>
               <button
                 type="button"
@@ -397,7 +397,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={() => setConfirmClearLocal(true)}
               className="hover:text-red-600 dark:hover:text-red-400 underline underline-offset-2 cursor-pointer"
             >
-              清空本地缓存
+              清除路径记录
             </button>
           )
         ) : (

@@ -56,12 +56,31 @@ import {
   type ExtractedFile,
 } from './utils/fontLoader';
 import {
-  clearAllStoredFonts,
-  deleteStoredFontsByKeys,
-  loadAllStoredFonts,
-  saveStoredFonts,
-  type StoredFontRecord,
+  addSavedNativePaths,
+  cleanupLegacyBufferDB,
+  clearBrowserHandles,
+  clearSavedNativePaths,
+  excludeNativePaths,
+  loadBrowserHandles,
+  loadSavedNativePaths,
+  saveBrowserHandles,
+  type StoredBrowserHandle,
 } from './utils/fontStorage';
+import {
+  extractFilesFromBrowserHandles,
+  extractHandlesFromDataTransfer,
+  getElectronDroppedPaths,
+  isDesktopRuntime,
+  isElectronRuntime,
+  isTauriRuntime,
+  pickNativeFiles,
+  pickNativeFolders,
+  queryBrowserHandlePermission,
+  readNativeFontFile,
+  requestBrowserHandlePermission,
+  scanNativeFontPaths,
+  subscribeTauriDragDrop,
+} from './utils/nativeBridge';
 
 const PRESET_TEXTS = {
   prose:
@@ -266,10 +285,13 @@ export default function App() {
   // Mobile sidebar
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
 
-  // Drag & Drop + Import Status
+  // Drag & Drop + Import Status + Browser Handle Permission Prompt
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importNotice, setImportNotice] = useState<ImportSummary | null>(null);
+  const [pendingBrowserHandles, setPendingBrowserHandles] = useState<
+    StoredBrowserHandle[]
+  >([]);
   const dragDepthRef = useRef<number>(0);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -348,40 +370,224 @@ export default function App() {
     }
   }, [mangaEffects]);
 
-  // Restore cached local fonts from IndexedDB on startup
-  useEffect(() => {
-    let cancelled = false;
-    loadAllStoredFonts().then(async (records) => {
-      if (cancelled || records.length === 0) return;
-      const restoredVariants: FontStyleVariant[] = [];
-      for (let i = 0; i < records.length; i++) {
-        const rec = records[i];
-        try {
-          const variant = await loadLocalFontFromBuffer({
-            buffer: rec.buffer,
-            fileName: rec.fileName,
-            relativePath: rec.relativePath,
-            fileSizeBytes: rec.fileSizeBytes,
-            storageKey: rec.key,
-            indexSeed: i,
+  const mergeVariantsIntoLocalFonts = useCallback(
+    (loadedVariants: FontStyleVariant[], focusFirst = true) => {
+      if (loadedVariants.length === 0) return;
+      const newFamilies = groupVariantsIntoFamilies(loadedVariants, 'local');
+
+      setLocalFonts((prev) => {
+        const next = [...prev];
+        for (const incoming of newFamilies) {
+          const existingIdx = next.findIndex(
+            (f) =>
+              f.displayName.toLowerCase() ===
+                incoming.displayName.toLowerCase() &&
+              f.englishName.toLowerCase() ===
+                incoming.englishName.toLowerCase()
+          );
+          if (existingIdx >= 0) {
+            const existingKeys = new Set(
+              next[existingIdx].variants.map(
+                (v) => v.diskPath?.toLowerCase() || v.storageKey
+              )
+            );
+            const freshVariants = incoming.variants.filter((v) => {
+              const k = v.diskPath?.toLowerCase() || v.storageKey;
+              return !k || !existingKeys.has(k);
+            });
+            const mergedVariants = [
+              ...next[existingIdx].variants,
+              ...freshVariants,
+            ].sort((a, b) => a.weight - b.weight);
+            next[existingIdx] = {
+              ...next[existingIdx],
+              variants: mergedVariants,
+              importedAt: incoming.importedAt,
+              isVariable:
+                next[existingIdx].isVariable || incoming.isVariable,
+              hasVerticalAlternates:
+                next[existingIdx].hasVerticalAlternates ||
+                incoming.hasVerticalAlternates,
+            };
+          } else {
+            next.unshift(incoming);
+          }
+        }
+        return next;
+      });
+
+      if (focusFirst && newFamilies.length > 0) {
+        setInspectorTarget({
+          familyId: newFamilies[0].id,
+          variantId: newFamilies[0].variants[0].id,
+        });
+      }
+    },
+    []
+  );
+
+  // Process browser-provided ExtractedFile items (in-memory only, zero disk copy)
+  const processImportedFiles = useCallback(
+    async (extractedList: ExtractedFile[], showNotice = true) => {
+      if (extractedList.length === 0) return;
+
+      const fontFiles = extractedList.filter((item) =>
+        isSupportedFontFile(item.file.name)
+      );
+      const skippedCount = extractedList.length - fontFiles.length;
+
+      if (fontFiles.length === 0) {
+        if (showNotice) {
+          setImportNotice({
+            addedCount: 0,
+            skippedCount,
+            failedCount: 0,
           });
-          restoredVariants.push(variant);
+        }
+        return;
+      }
+
+      setIsImporting(true);
+
+      const loadedVariants: FontStyleVariant[] = [];
+      let failedCount = 0;
+
+      for (let i = 0; i < fontFiles.length; i++) {
+        try {
+          const { variant } = await loadLocalFontFile(fontFiles[i], i);
+          loadedVariants.push(variant);
         } catch {
-          // skip corrupted cached font
+          failedCount++;
         }
       }
-      if (!cancelled && restoredVariants.length > 0) {
-        const restoredFamilies = groupVariantsIntoFamilies(
-          restoredVariants,
-          'local'
-        );
-        setLocalFonts(restoredFamilies);
+
+      mergeVariantsIntoLocalFonts(loadedVariants, showNotice);
+
+      setIsImporting(false);
+      if (showNotice) {
+        setImportNotice({
+          addedCount: loadedVariants.length,
+          skippedCount,
+          failedCount,
+        });
       }
-    });
+    },
+    [mergeVariantsIntoLocalFonts]
+  );
+
+  // Load fonts directly from original OS disk paths (Tauri / Electron, zero copy)
+  const loadFromNativePaths = useCallback(
+    async (
+      paths: string[],
+      excludedPaths: string[] = [],
+      showNotice = false
+    ) => {
+      if (paths.length === 0) return;
+      setIsImporting(true);
+      try {
+        const scanned = await scanNativeFontPaths(paths);
+        const excludedSet = new Set(
+          excludedPaths.map((p) => p.trim().toLowerCase())
+        );
+        const targetFiles = scanned.filter(
+          (item) => !excludedSet.has(item.path.trim().toLowerCase())
+        );
+
+        if (targetFiles.length === 0) {
+          setIsImporting(false);
+          if (showNotice) {
+            setImportNotice({ addedCount: 0, skippedCount: 0, failedCount: 0 });
+          }
+          return;
+        }
+
+        const loadedVariants: FontStyleVariant[] = [];
+        let failedCount = 0;
+        const BATCH_SIZE = 6;
+
+        for (let start = 0; start < targetFiles.length; start += BATCH_SIZE) {
+          const batch = targetFiles.slice(start, start + BATCH_SIZE);
+          const results = await Promise.all(
+            batch.map(async (item, offset) => {
+              try {
+                const buffer = await readNativeFontFile(item.path);
+                return await loadLocalFontFromBuffer({
+                  buffer,
+                  fileName: item.fileName,
+                  relativePath: item.relativePath,
+                  fileSizeBytes: item.fileSizeBytes,
+                  storageKey: `${item.relativePath}::${item.fileSizeBytes}`,
+                  diskPath: item.path,
+                  indexSeed: start + offset,
+                });
+              } catch {
+                return null;
+              }
+            })
+          );
+          for (const res of results) {
+            if (res) loadedVariants.push(res);
+            else failedCount++;
+          }
+        }
+
+        mergeVariantsIntoLocalFonts(loadedVariants, showNotice);
+
+        if (showNotice) {
+          setImportNotice({
+            addedCount: loadedVariants.length,
+            skippedCount: 0,
+            failedCount,
+          });
+        }
+      } finally {
+        setIsImporting(false);
+      }
+    },
+    [mergeVariantsIntoLocalFonts]
+  );
+
+  // Clean up any legacy copied buffers & restore remembered paths/handles on startup
+  useEffect(() => {
+    cleanupLegacyBufferDB();
+    let cancelled = false;
+
+    if (isDesktopRuntime()) {
+      const { savedPaths, excludedPaths } = loadSavedNativePaths();
+      if (savedPaths.length > 0) {
+        void loadFromNativePaths(savedPaths, excludedPaths, false);
+      }
+    } else {
+      loadBrowserHandles().then(async (records) => {
+        if (cancelled || records.length === 0) return;
+        const granted: FileSystemHandle[] = [];
+        const needPrompt: StoredBrowserHandle[] = [];
+
+        for (const rec of records) {
+          const perm = await queryBrowserHandlePermission(rec.handle);
+          if (perm === 'granted') {
+            granted.push(rec.handle);
+          } else if (perm === 'prompt') {
+            needPrompt.push(rec);
+          }
+        }
+
+        if (!cancelled && granted.length > 0) {
+          const files = await extractFilesFromBrowserHandles(granted);
+          if (!cancelled && files.length > 0) {
+            await processImportedFiles(files, false);
+          }
+        }
+        if (!cancelled && needPrompt.length > 0) {
+          setPendingBrowserHandles(needPrompt);
+        }
+      });
+    }
+
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadFromNativePaths, processImportedFiles]);
 
   // Ensure folder input gets webkitdirectory attribute cleanly
   useEffect(() => {
@@ -415,114 +621,28 @@ export default function App() {
     };
   }, [symbolPairing, allFonts]);
 
-  // Process imported extracted files + save to IndexedDB
-  const processImportedFiles = useCallback(
-    async (extractedList: ExtractedFile[]) => {
-      if (extractedList.length === 0) return;
-
-      const fontFiles = extractedList.filter((item) =>
-        isSupportedFontFile(item.file.name)
-      );
-      const skippedCount = extractedList.length - fontFiles.length;
-
-      if (fontFiles.length === 0) {
-        setImportNotice({
-          addedCount: 0,
-          skippedCount,
-          failedCount: 0,
-        });
-        return;
-      }
-
-      setIsImporting(true);
-
-      const loadedVariants: FontStyleVariant[] = [];
-      const recordsToSave: StoredFontRecord[] = [];
-      let failedCount = 0;
-
-      for (let i = 0; i < fontFiles.length; i++) {
-        try {
-          const { variant, buffer, storageKey } = await loadLocalFontFile(
-            fontFiles[i],
-            i
-          );
-          loadedVariants.push(variant);
-          recordsToSave.push({
-            key: storageKey,
-            fileName: variant.fileName,
-            relativePath: variant.relativePath || variant.fileName,
-            fileSizeBytes: variant.fileSizeBytes,
-            importedAt: Date.now(),
-            buffer,
-          });
-        } catch {
-          failedCount++;
-        }
-      }
-
-      if (recordsToSave.length > 0) {
-        void saveStoredFonts(recordsToSave);
-      }
-
-      if (loadedVariants.length > 0) {
-        const newFamilies = groupVariantsIntoFamilies(loadedVariants, 'local');
-
-        setLocalFonts((prev) => {
-          const next = [...prev];
-          for (const incoming of newFamilies) {
-            const existingIdx = next.findIndex(
-              (f) =>
-                f.displayName.toLowerCase() ===
-                  incoming.displayName.toLowerCase() &&
-                f.englishName.toLowerCase() ===
-                  incoming.englishName.toLowerCase()
-            );
-            if (existingIdx >= 0) {
-              const existingKeys = new Set(
-                next[existingIdx].variants.map((v) => v.storageKey)
-              );
-              const freshVariants = incoming.variants.filter(
-                (v) => !v.storageKey || !existingKeys.has(v.storageKey)
-              );
-              const mergedVariants = [
-                ...next[existingIdx].variants,
-                ...freshVariants,
-              ].sort((a, b) => a.weight - b.weight);
-              next[existingIdx] = {
-                ...next[existingIdx],
-                variants: mergedVariants,
-                importedAt: incoming.importedAt,
-                isVariable:
-                  next[existingIdx].isVariable || incoming.isVariable,
-                hasVerticalAlternates:
-                  next[existingIdx].hasVerticalAlternates ||
-                  incoming.hasVerticalAlternates,
-              };
-            } else {
-              next.unshift(incoming);
-            }
-          }
-          return next;
-        });
-
-        setInspectorTarget({
-          familyId: newFamilies[0].id,
-          variantId: newFamilies[0].variants[0].id,
-        });
-      }
-
-      setIsImporting(false);
-      setImportNotice({
-        addedCount: loadedVariants.length,
-        skippedCount,
-        failedCount,
-      });
-    },
-    []
-  );
-
-  // Global window drag & drop handlers
+  // Global drag & drop handlers (Tauri native path drop + Electron + Browser)
   useEffect(() => {
+    if (isTauriRuntime()) {
+      let unlisten = () => {};
+      let active = true;
+      void subscribeTauriDragDrop({
+        onEnter: () => setIsDragging(true),
+        onLeave: () => setIsDragging(false),
+        onDrop: (paths) => {
+          const nextState = addSavedNativePaths(paths);
+          void loadFromNativePaths(paths, nextState.excludedPaths, true);
+        },
+      }).then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      });
+      return () => {
+        active = false;
+        unlisten();
+      };
+    }
+
     const handleDragEnter = (e: DragEvent) => {
       e.preventDefault();
       if (e.dataTransfer?.types?.includes('Files')) {
@@ -552,8 +672,26 @@ export default function App() {
       setIsDragging(false);
 
       if (!e.dataTransfer) return;
+
+      if (isElectronRuntime()) {
+        const droppedPaths = getElectronDroppedPaths(e.dataTransfer);
+        if (droppedPaths.length > 0) {
+          const nextState = addSavedNativePaths(droppedPaths);
+          await loadFromNativePaths(droppedPaths, nextState.excludedPaths, true);
+          return;
+        }
+      }
+
+      const handles = await extractHandlesFromDataTransfer(e.dataTransfer);
+      if (handles.length > 0) {
+        void saveBrowserHandles(handles);
+        const files = await extractFilesFromBrowserHandles(handles);
+        await processImportedFiles(files, true);
+        return;
+      }
+
       const files = await extractFilesFromDataTransfer(e.dataTransfer);
-      await processImportedFiles(files);
+      await processImportedFiles(files, true);
     };
 
     window.addEventListener('dragenter', handleDragEnter);
@@ -567,7 +705,7 @@ export default function App() {
       window.removeEventListener('dragleave', handleDragLeave);
       window.removeEventListener('drop', handleDrop);
     };
-  }, [processImportedFiles]);
+  }, [loadFromNativePaths, processImportedFiles]);
 
   // Dismiss import banner automatically after 5 seconds
   useEffect(() => {
@@ -797,11 +935,13 @@ export default function App() {
 
   const handleRemoveLocal = (familyId: string) => {
     const target = localFonts.find((f) => f.id === familyId);
-    if (target) {
-      const keys = target.variants
-        .map((v) => v.storageKey)
-        .filter((k): k is string => Boolean(k));
-      void deleteStoredFontsByKeys(keys);
+    if (target && isDesktopRuntime()) {
+      const diskPaths = target.variants
+        .map((v) => v.diskPath)
+        .filter((p): p is string => Boolean(p));
+      if (diskPaths.length > 0) {
+        excludeNativePaths(diskPaths);
+      }
     }
     setLocalFonts((prev) => prev.filter((f) => f.id !== familyId));
     setCompareIds((prev) => prev.filter((id) => id !== familyId));
@@ -812,10 +952,111 @@ export default function App() {
   };
 
   const handleClearAllLocalFonts = () => {
-    void clearAllStoredFonts();
+    clearSavedNativePaths();
+    void clearBrowserHandles();
+    setPendingBrowserHandles([]);
     setLocalFonts([]);
-    if (inspectorTarget && !builtinFonts.some((f) => f.id === inspectorTarget.familyId)) {
+    if (
+      inspectorTarget &&
+      !builtinFonts.some((f) => f.id === inspectorTarget.familyId)
+    ) {
       setInspectorTarget(null);
+    }
+  };
+
+  const handleTriggerFileImport = async () => {
+    if (isDesktopRuntime()) {
+      const paths = await pickNativeFiles();
+      if (paths.length > 0) {
+        const nextState = addSavedNativePaths(paths);
+        await loadFromNativePaths(paths, nextState.excludedPaths, true);
+      }
+      return;
+    }
+
+    const winWithPicker = window as unknown as {
+      showOpenFilePicker?: (opts: {
+        multiple?: boolean;
+        types?: Array<{
+          description?: string;
+          accept: Record<string, string[]>;
+        }>;
+      }) => Promise<FileSystemFileHandle[]>;
+    };
+
+    if (typeof winWithPicker.showOpenFilePicker === 'function') {
+      try {
+        const handles = await winWithPicker.showOpenFilePicker({
+          multiple: true,
+          types: [
+            {
+              description: '字体文件',
+              accept: {
+                'font/*': ['.ttf', '.otf', '.woff', '.woff2', '.ttc'],
+              },
+            },
+          ],
+        });
+        if (handles.length > 0) {
+          void saveBrowserHandles(handles);
+          const files = await extractFilesFromBrowserHandles(handles);
+          await processImportedFiles(files, true);
+        }
+        return;
+      } catch (err) {
+        if ((err as DOMException)?.name === 'AbortError') return;
+      }
+    }
+
+    fileInputRef.current?.click();
+  };
+
+  const handleTriggerFolderImport = async () => {
+    if (isDesktopRuntime()) {
+      const paths = await pickNativeFolders();
+      if (paths.length > 0) {
+        const nextState = addSavedNativePaths(paths);
+        await loadFromNativePaths(paths, nextState.excludedPaths, true);
+      }
+      return;
+    }
+
+    const winWithPicker = window as unknown as {
+      showDirectoryPicker?: (opts: {
+        mode?: 'read' | 'readwrite';
+      }) => Promise<FileSystemDirectoryHandle>;
+    };
+
+    if (typeof winWithPicker.showDirectoryPicker === 'function') {
+      try {
+        const dirHandle = await winWithPicker.showDirectoryPicker({
+          mode: 'read',
+        });
+        void saveBrowserHandles([dirHandle]);
+        const files = await extractFilesFromBrowserHandles([dirHandle]);
+        await processImportedFiles(files, true);
+        return;
+      } catch (err) {
+        if ((err as DOMException)?.name === 'AbortError') return;
+      }
+    }
+
+    folderInputRef.current?.click();
+  };
+
+  const handleRestoreBrowserHandles = async () => {
+    if (pendingBrowserHandles.length === 0) return;
+    const granted: FileSystemHandle[] = [];
+    for (const item of pendingBrowserHandles) {
+      const state = await requestBrowserHandlePermission(item.handle);
+      if (state === 'granted') {
+        granted.push(item.handle);
+      }
+    }
+    setPendingBrowserHandles([]);
+    if (granted.length > 0) {
+      const files = await extractFilesFromBrowserHandles(granted);
+      await processImportedFiles(files, false);
     }
   };
 
@@ -902,8 +1143,8 @@ export default function App() {
         activeFeatures={activeFeatures}
         onToggleFeature={handleToggleFeature}
         counts={counts}
-        onTriggerFileImport={() => fileInputRef.current?.click()}
-        onTriggerFolderImport={() => folderInputRef.current?.click()}
+        onTriggerFileImport={() => void handleTriggerFileImport()}
+        onTriggerFolderImport={() => void handleTriggerFolderImport()}
         hasBuiltinFonts={builtinFonts.length > 0}
         onClearBuiltinFonts={() => setBuiltinFonts([])}
         onRestoreBuiltinFonts={() =>
@@ -1613,6 +1854,38 @@ export default function App() {
             </div>
           )}
 
+          {/* Browser Pending Path Restore Prompt */}
+          {pendingBrowserHandles.length > 0 && (
+            <div className="mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs">
+              <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-200 min-w-0">
+                <FolderOpen className="w-4 h-4 text-zinc-500 shrink-0" />
+                <span className="truncate">
+                  已记住上次导入的{' '}
+                  <strong className="font-mono tabular-nums">
+                    {pendingBrowserHandles.length}
+                  </strong>{' '}
+                  个本地路径（未复制文件），点击即可从原位置重新读取
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleRestoreBrowserHandles()}
+                  className="px-2.5 py-1 rounded-md bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-medium cursor-pointer"
+                >
+                  恢复读取
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingBrowserHandles([])}
+                  className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                >
+                  忽略
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Compact Drop Prompt Strip when no local fonts have been added yet */}
           {localFonts.length === 0 && collection !== 'compare' && (
             <div className="mb-5 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-white/60 dark:bg-zinc-900/40 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1625,14 +1898,14 @@ export default function App() {
                     将字体文件或整个字体文件夹拖放到页面任意位置
                   </div>
                   <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    支持 TTF、OTF、WOFF、WOFF2，自动递归扫描子目录并按家族自动归组
+                    支持 TTF、OTF、WOFF、WOFF2，仅记住原路径不复制文件，自动递归扫描并按家族归组
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => void handleTriggerFileImport()}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -1640,7 +1913,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => folderInputRef.current?.click()}
+                  onClick={() => void handleTriggerFolderImport()}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white text-zinc-700 border border-zinc-200 hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <FolderOpen className="w-3.5 h-3.5" />

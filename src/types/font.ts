@@ -80,6 +80,7 @@ export interface FontStyleVariant {
   relativePath?: string;
   fileSizeBytes: number;
   storageKey?: string;
+  diskPath?: string;
   metadata: ParsedFontMetadata;
   opentypeFont?: opentype.Font;
 }
