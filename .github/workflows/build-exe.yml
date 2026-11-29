@@ -1,35 +1,45 @@
-name: Build Windows EXE
+name: 云端编译 Windows EXE
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
 
 jobs:
   build-windows:
+    name: 编译 Windows 可执行文件 (.exe)
     runs-on: windows-latest
+
     steps:
-      - name: Checkout code
+      - name: 拉取代码
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: 配置 Node.js 环境
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: 20
 
-      - name: Install dependencies and build web
+      - name: 安装依赖并编译网页产物
         run: |
           npm install
-          npm install --no-save vite @vitejs/plugin-react
           npm run build
 
-      - name: Package into Windows EXE
+      - name: 打包为 Windows 绿色版 EXE
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
-          npm install --no-save electron electron-builder
-          npx electron-builder --win portable --config.appId="com.typefolio.app" --config.productName="TypeFolio" --config.directories.output="release" --config.extraMetadata.main="electron-main.cjs" --config.files="dist/**/*" --config.files="electron-main.cjs" --config.files="package.json"
+          npm install --save-dev electron electron-builder
+          npx electron-builder --win portable --config electron-builder.json
 
-      - name: Upload EXE artifact
+      - name: 上传 EXE 安装包产物
         uses: actions/upload-artifact@v4
         with:
           name: TypeFolio-Windows-EXE
           path: release/*.exe
+          if-no-files-found: error
+          retention-days: 30

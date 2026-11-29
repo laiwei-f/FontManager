@@ -1,0 +1,34 @@
+{
+  "appId": "com.typefolio.app",
+  "productName": "TypeFolio",
+  "asar": true,
+  "npmRebuild": false,
+  "nodeGypRebuild": false,
+  "buildDependenciesFromSource": false,
+  "directories": {
+    "output": "release"
+  },
+  "extraMetadata": {
+    "main": "electron-main.cjs",
+    "version": "1.0.0",
+    "description": "TypeFolio 本地字体预览工作台",
+    "author": "TypeFolio"
+  },
+  "files": [
+    "dist/**/*",
+    "electron-main.cjs",
+    "!dist/assets/aistudio/**",
+    "!node_modules/**/*"
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ]
+  },
+  "portable": {
+    "artifactName": "TypeFolio-Portable-x64.exe"
+  }
+}
