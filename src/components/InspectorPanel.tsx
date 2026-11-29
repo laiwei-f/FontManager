@@ -528,13 +528,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 竖排韵律示例
               </div>
               <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[#FAFAF8] dark:bg-zinc-950 p-4 h-[196px] overflow-x-auto studio-scroll flex justify-end">
-                <p
-                  style={{ ...fontStyleProps, fontSize: '20px', lineHeight: 1.7 }}
-                  className="writing-vertical h-full text-zinc-900 dark:text-zinc-100"
-                >
-                  {globalPreviewText.trim() ||
-                    '山中何事？松花釀酒，春水煎茶。字句落紙，横豎皆成風景。'}
-                </p>
+                <SpecimenTextRenderer
+                  text={
+                    globalPreviewText.trim() ||
+                    '山中何事？松花釀酒，春水煎茶。字句落紙，横豎皆成風景。'
+                  }
+                  bodyStyle={{ ...fontStyleProps, fontSize: '20px', lineHeight: 1.7 }}
+                  writingMode="vertical"
+                  verticalUpright={false}
+                  symbolPairing={symbolPairing}
+                  className="h-full text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap"
+                />
               </div>
             </div>
           </div>
@@ -728,7 +732,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <div className="text-[11px] text-zinc-400 dark:text-zinc-500">
                   混搭 / 气泡实时渲染效果预览
                 </div>
-                <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-[#F7F7F5] dark:bg-zinc-950">
+                <div
+                  className={`p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-[#F7F7F5] dark:bg-zinc-950 ${
+                    testerWritingMode === 'vertical'
+                      ? 'h-[236px] flex justify-end overflow-x-auto studio-scroll'
+                      : ''
+                  }`}
+                >
                   <BubbleWrapper
                     bubbleStyle={mangaEffects?.bubbleStyle ?? 'none'}
                     writingMode={testerWritingMode}
@@ -745,7 +755,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       verticalUpright={testerUpright}
                       symbolPairing={symbolPairing}
                       mangaEffects={mangaEffects}
-                      className={`max-h-[220px] overflow-auto ${
+                      className={`whitespace-pre-wrap ${
+                        testerWritingMode === 'vertical'
+                          ? mangaEffects?.bubbleStyle &&
+                            mangaEffects.bubbleStyle !== 'none'
+                            ? 'max-h-full text-center'
+                            : 'h-full'
+                          : 'max-h-[220px] overflow-auto w-full'
+                      } ${
                         mangaEffects?.bubbleStyle === 'monologue'
                           ? 'text-zinc-50'
                           : 'text-zinc-900 dark:text-zinc-100'

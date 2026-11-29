@@ -278,7 +278,9 @@ export const FontCard: React.FC<FontCardProps> = ({
                 verticalUpright={verticalUpright}
                 symbolPairing={symbolPairing}
                 mangaEffects={mangaEffects}
-                className={`h-full select-text whitespace-pre-wrap ${
+                className={`select-text whitespace-pre-wrap ${
+                  isBubbleActive ? 'max-h-full text-center' : 'h-full'
+                } ${
                   bubbleStyle === 'monologue'
                     ? 'text-zinc-50'
                     : 'text-zinc-900 dark:text-zinc-100'
@@ -395,7 +397,9 @@ export const FontCard: React.FC<FontCardProps> = ({
                 verticalUpright={verticalUpright}
                 symbolPairing={symbolPairing}
                 mangaEffects={mangaEffects}
-                className={`h-full whitespace-pre-wrap ${
+                className={`whitespace-pre-wrap ${
+                  isBubbleActive ? 'max-h-full text-center' : 'h-full'
+                } ${
                   bubbleStyle === 'monologue'
                     ? 'text-zinc-50'
                     : 'text-zinc-900 dark:text-zinc-100'

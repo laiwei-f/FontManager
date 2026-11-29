@@ -1931,6 +1931,7 @@ export default function App() {
               fontSize={fontSize}
               lineHeight={lineHeight}
               letterSpacing={letterSpacing}
+              cardWidth={cardWidth}
               previewHeight={cardHeight}
               writingMode={writingMode}
               verticalUpright={verticalUpright}
@@ -1960,14 +1961,14 @@ export default function App() {
                   <>
                     <button
                       type="button"
-                      onClick={() => fileInputRef.current?.click()}
+                      onClick={() => void handleTriggerFileImport()}
                       className="px-4 py-2 text-xs font-medium rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 cursor-pointer"
                     >
                       导入字体文件
                     </button>
                     <button
                       type="button"
-                      onClick={() => folderInputRef.current?.click()}
+                      onClick={() => void handleTriggerFolderImport()}
                       className="px-4 py-2 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 cursor-pointer"
                     >
                       导入文件夹

@@ -34,11 +34,13 @@
 .writing-vertical {
   writing-mode: vertical-rl;
   text-orientation: mixed;
+  font-feature-settings: "vert" 1, "vrt2" 1;
 }
 
 .writing-vertical-upright {
   writing-mode: vertical-rl;
   text-orientation: upright;
+  font-feature-settings: "vert" 1, "vrt2" 1;
 }
 
 .writing-horizontal {
