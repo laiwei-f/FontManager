@@ -83,6 +83,10 @@ const STORAGE_THEME = 'typefolio_theme_v1';
 const STORAGE_WRITING_MODE = 'typefolio_writing_mode_v1';
 const STORAGE_CARD_SIZE = 'typefolio_card_size_v1';
 const STORAGE_USER_META = 'typefolio_user_meta_v1';
+const STORAGE_PREVIEW_TEXT = 'typefolio_preview_text_v1';
+const STORAGE_TYPOGRAPHY = 'typefolio_typography_v1';
+const STORAGE_SYMBOL_PAIRING = 'typefolio_symbol_pairing_v1';
+const STORAGE_MANGA_EFFECTS = 'typefolio_manga_effects_v1';
 
 export default function App() {
   // Font State
@@ -106,10 +110,38 @@ export default function App() {
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
 
   // Preview Controls
-  const [previewText, setPreviewText] = useState<string>(PRESET_TEXTS.prose);
-  const [fontSize, setFontSize] = useState<number>(36);
-  const [lineHeight, setLineHeight] = useState<number>(1.6);
-  const [letterSpacing, setLetterSpacing] = useState<number>(0.02);
+  const [previewText, setPreviewText] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_PREVIEW_TEXT);
+      return saved !== null ? saved : PRESET_TEXTS.prose;
+    } catch {
+      return PRESET_TEXTS.prose;
+    }
+  });
+  const [fontSize, setFontSize] = useState<number>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_TYPOGRAPHY) || '{}');
+      return typeof saved.fontSize === 'number' ? saved.fontSize : 36;
+    } catch {
+      return 36;
+    }
+  });
+  const [lineHeight, setLineHeight] = useState<number>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_TYPOGRAPHY) || '{}');
+      return typeof saved.lineHeight === 'number' ? saved.lineHeight : 1.6;
+    } catch {
+      return 1.6;
+    }
+  });
+  const [letterSpacing, setLetterSpacing] = useState<number>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_TYPOGRAPHY) || '{}');
+      return typeof saved.letterSpacing === 'number' ? saved.letterSpacing : 0.02;
+    } catch {
+      return 0.02;
+    }
+  });
   const [cardWidth, setCardWidth] = useState<number>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_CARD_SIZE) || '{}');
@@ -147,16 +179,52 @@ export default function App() {
   const [showBubblePopover, setShowBubblePopover] = useState<boolean>(false);
 
   // Manga Symbol Pairing & Bubble/Stroke Effects
-  const [symbolPairing, setSymbolPairing] = useState<SymbolPairingConfig>({
-    enabled: false,
-    symbolFamilyId: 'builtin_noto_sans',
-    scalePercent: 100,
-    offsetEm: 0,
+  const [symbolPairing, setSymbolPairing] = useState<SymbolPairingConfig>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_SYMBOL_PAIRING);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<SymbolPairingConfig>;
+        return {
+          enabled: Boolean(parsed.enabled),
+          symbolFamilyId:
+            typeof parsed.symbolFamilyId === 'string'
+              ? parsed.symbolFamilyId
+              : 'builtin_noto_sans',
+          scalePercent:
+            typeof parsed.scalePercent === 'number' ? parsed.scalePercent : 100,
+          offsetEm: typeof parsed.offsetEm === 'number' ? parsed.offsetEm : 0,
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      enabled: false,
+      symbolFamilyId: 'builtin_noto_sans',
+      scalePercent: 100,
+      offsetEm: 0,
+    };
   });
-  const [mangaEffects, setMangaEffects] = useState<MangaEffectConfig>({
-    bubbleStyle: 'none',
-    strokeWidth: 0,
-    strokeColor: 'white',
+  const [mangaEffects, setMangaEffects] = useState<MangaEffectConfig>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_MANGA_EFFECTS);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<MangaEffectConfig>;
+        return {
+          bubbleStyle: parsed.bubbleStyle || 'none',
+          strokeWidth:
+            typeof parsed.strokeWidth === 'number' ? parsed.strokeWidth : 0,
+          strokeColor: parsed.strokeColor === 'black' ? 'black' : 'white',
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      bubbleStyle: 'none',
+      strokeWidth: 0,
+      strokeColor: 'white',
+    };
   });
 
   // User Tags & Notes per Font Family
@@ -241,6 +309,44 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_USER_META, JSON.stringify(userMetaMap));
   }, [userMetaMap]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_PREVIEW_TEXT, previewText);
+    } catch {
+      // ignore
+    }
+  }, [previewText]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_TYPOGRAPHY,
+        JSON.stringify({ fontSize, lineHeight, letterSpacing })
+      );
+    } catch {
+      // ignore
+    }
+  }, [fontSize, lineHeight, letterSpacing]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_SYMBOL_PAIRING,
+        JSON.stringify(symbolPairing)
+      );
+    } catch {
+      // ignore
+    }
+  }, [symbolPairing]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_MANGA_EFFECTS, JSON.stringify(mangaEffects));
+    } catch {
+      // ignore
+    }
+  }, [mangaEffects]);
 
   // Restore cached local fonts from IndexedDB on startup
   useEffect(() => {

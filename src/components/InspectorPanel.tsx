@@ -154,9 +154,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [copiedName, setCopiedName] = useState<boolean>(false);
 
   // Type Tester state
-  const [testerText, setTesterText] = useState<string>(
-    '傍晚的臺北，騎樓下掛著燈籠，轉角的麵攤飄來陣陣香氣。老闆端上熱騰騰的餛飩麵，笑著說：「趁熱吃，湯頭剛熬好。」'
-  );
+  const [testerText, setTesterText] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('typefolio_tester_text_v1');
+      return saved !== null
+        ? saved
+        : '傍晚的臺北，騎樓下掛著燈籠，轉角的麵攤飄來陣陣香氣。老闆端上熱騰騰的餛飩麵，笑著說：「趁熱吃，湯頭剛熬好。」';
+    } catch {
+      return '傍晚的臺北，騎樓下掛著燈籠，轉角的麵攤飄來陣陣香氣。老闆端上熱騰騰的餛飩麵，笑著說：「趁熱吃，湯頭剛熬好。」';
+    }
+  });
   const [testerSize, setTesterSize] = useState<number>(32);
   const [testerLeading, setTesterLeading] = useState<number>(1.65);
   const [testerTracking, setTesterTracking] = useState<number>(0.02);
@@ -172,6 +179,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [glyphGroup, setGlyphGroup] =
     useState<keyof typeof GLYPH_CHARSETS>('cjk');
   const [selectedGlyphChar, setSelectedGlyphChar] = useState<string>('永');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('typefolio_tester_text_v1', testerText);
+    } catch {
+      // ignore
+    }
+  }, [testerText]);
 
   useEffect(() => {
     if (!family) return;
