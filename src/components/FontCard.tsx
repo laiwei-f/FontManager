@@ -1,15 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, GitCompare, Star, Trash2 } from 'lucide-react';
+import { Check, Copy, GitCompare, Star, Trash2 } from 'lucide-react';
 import type {
   FontFamilyItem,
   FontStyleVariant,
+  FontUserMeta,
+  MangaEffectConfig,
   ViewMode,
   WritingMode,
 } from '../types/font';
 import {
   CATEGORY_LABELS,
+  MANGA_ROLE_LABELS,
   getMissingCharsForVariant,
 } from '../utils/fontLoader';
+import { BubbleWrapper, SpecimenTextRenderer } from './SpecimenTextRenderer';
 
 interface FontCardProps {
   family: FontFamilyItem;
@@ -21,6 +25,15 @@ interface FontCardProps {
   writingMode: WritingMode;
   verticalUpright: boolean;
   viewMode: ViewMode;
+  symbolPairing?: {
+    enabled: boolean;
+    cssFamily?: string;
+    weight?: number;
+    scalePercent: number;
+    offsetEm: number;
+  };
+  mangaEffects?: MangaEffectConfig;
+  userMeta?: FontUserMeta;
   isSelected: boolean;
   isFavorite: boolean;
   isCompared: boolean;
@@ -41,6 +54,9 @@ export const FontCard: React.FC<FontCardProps> = ({
   writingMode,
   verticalUpright,
   viewMode,
+  symbolPairing,
+  mangaEffects,
+  userMeta,
   isSelected,
   isFavorite,
   isCompared,
@@ -52,6 +68,7 @@ export const FontCard: React.FC<FontCardProps> = ({
 }) => {
   const specimenBoxRef = useRef<HTMLDivElement | null>(null);
   const [isOverflowing, setIsOverflowing] = useState(false);
+  const [copiedName, setCopiedName] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState<string>(
     () =>
       (
@@ -82,7 +99,22 @@ export const FontCard: React.FC<FontCardProps> = ({
     activeVariant.metadata.numGlyphs
       ? `${activeVariant.metadata.numGlyphs.toLocaleString()} 字形`
       : null,
+    ...(userMeta?.tags?.map((t) => MANGA_ROLE_LABELS[t]) ?? []),
   ].filter(Boolean);
+
+  const handleCopyFontName = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(family.displayName);
+      setCopiedName(true);
+      window.setTimeout(() => setCopiedName(false), 1500);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const bubbleStyle = mangaEffects?.bubbleStyle ?? 'none';
+  const isBubbleActive = bubbleStyle !== 'none';
 
   const specimenStyle: React.CSSProperties = {
     fontFamily: activeVariant.cssFamily,
@@ -227,23 +259,32 @@ export const FontCard: React.FC<FontCardProps> = ({
             ref={specimenBoxRef}
             style={{
               height: `${Math.min(previewHeight, 360)}px`,
-              maskImage: isOverflowing
-                ? 'linear-gradient(to right, transparent 0%, #000 14%, #000 100%)'
-                : undefined,
-              WebkitMaskImage: isOverflowing
-                ? 'linear-gradient(to right, transparent 0%, #000 14%, #000 100%)'
-                : undefined,
+              maskImage:
+                !isBubbleActive && isOverflowing
+                  ? 'linear-gradient(to right, transparent 0%, #000 14%, #000 100%)'
+                  : undefined,
+              WebkitMaskImage:
+                !isBubbleActive && isOverflowing
+                  ? 'linear-gradient(to right, transparent 0%, #000 14%, #000 100%)'
+                  : undefined,
             }}
             className="w-full overflow-x-auto overflow-y-hidden studio-scroll flex justify-end pt-1"
           >
-            <div
-              style={specimenStyle}
-              className={`h-full text-zinc-900 dark:text-zinc-100 select-text ${
-                verticalUpright ? 'writing-vertical-upright' : 'writing-vertical'
-              }`}
-            >
-              {effectiveText}
-            </div>
+            <BubbleWrapper bubbleStyle={bubbleStyle} writingMode={writingMode}>
+              <SpecimenTextRenderer
+                text={effectiveText}
+                bodyStyle={specimenStyle}
+                writingMode={writingMode}
+                verticalUpright={verticalUpright}
+                symbolPairing={symbolPairing}
+                mangaEffects={mangaEffects}
+                className={`h-full select-text whitespace-pre-wrap ${
+                  bubbleStyle === 'monologue'
+                    ? 'text-zinc-50'
+                    : 'text-zinc-900 dark:text-zinc-100'
+                }`}
+              />
+            </BubbleWrapper>
           </div>
         ) : (
           <div
@@ -253,12 +294,21 @@ export const FontCard: React.FC<FontCardProps> = ({
             }}
             className="w-full overflow-y-auto studio-scroll py-1"
           >
-            <div
-              style={specimenStyle}
-              className="w-full text-zinc-900 dark:text-zinc-100 break-words whitespace-pre-wrap"
-            >
-              {effectiveText}
-            </div>
+            <BubbleWrapper bubbleStyle={bubbleStyle} writingMode={writingMode}>
+              <SpecimenTextRenderer
+                text={effectiveText}
+                bodyStyle={specimenStyle}
+                writingMode={writingMode}
+                verticalUpright={verticalUpright}
+                symbolPairing={symbolPairing}
+                mangaEffects={mangaEffects}
+                className={`w-full break-words whitespace-pre-wrap ${
+                  bubbleStyle === 'monologue'
+                    ? 'text-zinc-50'
+                    : 'text-zinc-900 dark:text-zinc-100'
+                }`}
+              />
+            </BubbleWrapper>
           </div>
         )}
       </article>
@@ -288,19 +338,35 @@ export const FontCard: React.FC<FontCardProps> = ({
           </p>
         </div>
 
-        {family.source === 'local' && onRemoveLocal && (
+        <div className="flex items-center gap-0.5 shrink-0 -mr-1">
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onRemoveLocal(family.id);
-            }}
-            aria-label="移除该本地字体"
-            className="p-1 -mr-1 rounded text-zinc-300 hover:text-red-600 dark:text-zinc-600 dark:hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer shrink-0"
+            onClick={handleCopyFontName}
+            title="复制字体名称"
+            aria-label="复制字体名称"
+            className="p-1 rounded text-zinc-300 hover:text-zinc-800 dark:text-zinc-600 dark:hover:text-zinc-200 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            {copiedName ? (
+              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
           </button>
-        )}
+
+          {family.source === 'local' && onRemoveLocal && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemoveLocal(family.id);
+              }}
+              aria-label="移除该本地字体"
+              className="p-1 rounded text-zinc-300 hover:text-red-600 dark:text-zinc-600 dark:hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Live Font Specimen Area */}
@@ -310,44 +376,64 @@ export const FontCard: React.FC<FontCardProps> = ({
             ref={specimenBoxRef}
             style={{
               height: `${previewHeight}px`,
-              maskImage: isOverflowing
-                ? 'linear-gradient(to right, transparent 0%, #000 16%, #000 100%)'
-                : undefined,
-              WebkitMaskImage: isOverflowing
-                ? 'linear-gradient(to right, transparent 0%, #000 16%, #000 100%)'
-                : undefined,
+              maskImage:
+                !isBubbleActive && isOverflowing
+                  ? 'linear-gradient(to right, transparent 0%, #000 16%, #000 100%)'
+                  : undefined,
+              WebkitMaskImage:
+                !isBubbleActive && isOverflowing
+                  ? 'linear-gradient(to right, transparent 0%, #000 16%, #000 100%)'
+                  : undefined,
             }}
             className="relative w-full overflow-x-auto overflow-y-hidden studio-scroll flex justify-end"
           >
-            <div
-              style={specimenStyle}
-              className={`h-full text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap ${
-                verticalUpright ? 'writing-vertical-upright' : 'writing-vertical'
-              }`}
-            >
-              {effectiveText}
-            </div>
+            <BubbleWrapper bubbleStyle={bubbleStyle} writingMode={writingMode}>
+              <SpecimenTextRenderer
+                text={effectiveText}
+                bodyStyle={specimenStyle}
+                writingMode={writingMode}
+                verticalUpright={verticalUpright}
+                symbolPairing={symbolPairing}
+                mangaEffects={mangaEffects}
+                className={`h-full whitespace-pre-wrap ${
+                  bubbleStyle === 'monologue'
+                    ? 'text-zinc-50'
+                    : 'text-zinc-900 dark:text-zinc-100'
+                }`}
+              />
+            </BubbleWrapper>
           </div>
         ) : (
           <div
             ref={specimenBoxRef}
             style={{
               height: `${previewHeight}px`,
-              maskImage: isOverflowing
-                ? 'linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)'
-                : undefined,
-              WebkitMaskImage: isOverflowing
-                ? 'linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)'
-                : undefined,
+              maskImage:
+                !isBubbleActive && isOverflowing
+                  ? 'linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)'
+                  : undefined,
+              WebkitMaskImage:
+                !isBubbleActive && isOverflowing
+                  ? 'linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)'
+                  : undefined,
             }}
             className="w-full overflow-y-auto studio-scroll flex items-start"
           >
-            <div
-              style={specimenStyle}
-              className="w-full text-zinc-900 dark:text-zinc-100 break-words whitespace-pre-wrap"
-            >
-              {effectiveText}
-            </div>
+            <BubbleWrapper bubbleStyle={bubbleStyle} writingMode={writingMode}>
+              <SpecimenTextRenderer
+                text={effectiveText}
+                bodyStyle={specimenStyle}
+                writingMode={writingMode}
+                verticalUpright={verticalUpright}
+                symbolPairing={symbolPairing}
+                mangaEffects={mangaEffects}
+                className={`w-full break-words whitespace-pre-wrap ${
+                  bubbleStyle === 'monologue'
+                    ? 'text-zinc-50'
+                    : 'text-zinc-900 dark:text-zinc-100'
+                }`}
+              />
+            </BubbleWrapper>
           </div>
         )}
       </div>

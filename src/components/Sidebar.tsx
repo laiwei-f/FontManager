@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   BookOpen,
   Clock,
@@ -14,9 +14,10 @@ import type {
   CollectionFilter,
   FeatureFilter,
   FontStyleCategory,
+  MangaRoleTag,
   ScriptScope,
 } from '../types/font';
-import { CATEGORY_LABELS } from '../utils/fontLoader';
+import { CATEGORY_LABELS, MANGA_ROLE_LABELS } from '../utils/fontLoader';
 
 interface SidebarProps {
   collection: CollectionFilter;
@@ -25,6 +26,8 @@ interface SidebarProps {
   onSelectScriptScope: (s: ScriptScope) => void;
   selectedCategory: FontStyleCategory | 'all';
   onSelectCategory: (cat: FontStyleCategory | 'all') => void;
+  selectedRoleTag: MangaRoleTag | 'all';
+  onSelectRoleTag: (tag: MangaRoleTag | 'all') => void;
   activeFeatures: FeatureFilter[];
   onToggleFeature: (f: FeatureFilter) => void;
   counts: {
@@ -34,6 +37,7 @@ interface SidebarProps {
     recent: number;
     compare: number;
     categories: Record<FontStyleCategory, number>;
+    roles: Record<MangaRoleTag, number>;
     features: Record<FeatureFilter, number>;
   };
   onTriggerFileImport: () => void;
@@ -41,6 +45,7 @@ interface SidebarProps {
   hasBuiltinFonts: boolean;
   onClearBuiltinFonts: () => void;
   onRestoreBuiltinFonts: () => void;
+  onClearAllLocalFonts: () => void;
   onResetAllFilters: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -60,6 +65,15 @@ const ORDERED_CATEGORIES: FontStyleCategory[] = [
   'other',
 ];
 
+const ORDERED_ROLES: MangaRoleTag[] = [
+  'dialog',
+  'monologue',
+  'chibi',
+  'sfx',
+  'narration',
+  'symbols',
+];
+
 export const Sidebar: React.FC<SidebarProps> = ({
   collection,
   onSelectCollection,
@@ -67,6 +81,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectScriptScope,
   selectedCategory,
   onSelectCategory,
+  selectedRoleTag,
+  onSelectRoleTag,
   activeFeatures,
   onToggleFeature,
   counts,
@@ -75,10 +91,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   hasBuiltinFonts,
   onClearBuiltinFonts,
   onRestoreBuiltinFonts,
+  onClearAllLocalFonts,
   onResetAllFilters,
   mobileOpen,
   onCloseMobile,
 }) => {
+  const [confirmClearLocal, setConfirmClearLocal] = useState(false);
+
   const navItems: Array<{
     key: CollectionFilter;
     label: string;
@@ -100,13 +119,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   const featureItems: Array<{ key: FeatureFilter; label: string; count: number }> = [
+    { key: 'vert', label: '支持竖排标点', count: counts.features.vert },
     { key: 'variable', label: '可变字体', count: counts.features.variable },
     { key: 'multi-style', label: '多样式家族', count: counts.features['multi-style'] },
     { key: 'monospace', label: '等宽字符', count: counts.features.monospace },
   ];
 
   const hasActiveSubFilters =
-    scriptScope !== 'all' || selectedCategory !== 'all' || activeFeatures.length > 0;
+    scriptScope !== 'all' ||
+    selectedCategory !== 'all' ||
+    selectedRoleTag !== 'all' ||
+    activeFeatures.length > 0;
 
   const content = (
     <aside className="flex flex-col h-full w-[248px] shrink-0 bg-[#FBFBF9] dark:bg-zinc-900 border-r border-zinc-200/80 dark:border-zinc-800 select-none">
@@ -269,6 +292,52 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
+        {/* Manga Role Tags */}
+        <div className="px-1 space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+              嵌字用途
+            </span>
+            {selectedRoleTag !== 'all' && (
+              <button
+                type="button"
+                onClick={() => onSelectRoleTag('all')}
+                className="text-[11px] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer"
+              >
+                全部
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-1">
+            {ORDERED_ROLES.map((role) => {
+              const count = counts.roles[role] || 0;
+              const active = selectedRoleTag === role;
+              return (
+                <button
+                  key={role}
+                  type="button"
+                  onClick={() => onSelectRoleTag(active ? 'all' : role)}
+                  disabled={count === 0 && !active}
+                  className={`flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs transition-colors text-left cursor-pointer disabled:opacity-40 disabled:cursor-default ${
+                    active
+                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-medium'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/50 dark:hover:bg-zinc-800/60 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <span className="truncate">{MANGA_ROLE_LABELS[role]}</span>
+                  <span
+                    className={`font-mono tabular-nums text-[11px] ml-1 shrink-0 ${
+                      active ? 'text-zinc-300 dark:text-zinc-600' : 'text-zinc-400 dark:text-zinc-500'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Font Features */}
         <div className="px-1 space-y-2">
           <span className="block px-1 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
@@ -299,14 +368,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* Footer Builtin Toggle & Drop Hint */}
-      <div className="px-4 py-3 border-t border-zinc-200/80 dark:border-zinc-800 text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center justify-between">
-        <span>支持拖放文件/文件夹</span>
+      {/* Footer Builtin Toggle & Local Cache Clear */}
+      <div className="px-4 py-3 border-t border-zinc-200/80 dark:border-zinc-800 text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center justify-between gap-2">
+        {counts.local > 0 ? (
+          confirmClearLocal ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onClearAllLocalFonts();
+                  setConfirmClearLocal(false);
+                }}
+                className="text-red-600 dark:text-red-400 font-medium underline underline-offset-2 cursor-pointer"
+              >
+                确认清空缓存
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmClearLocal(false)}
+                className="hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer"
+              >
+                取消
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmClearLocal(true)}
+              className="hover:text-red-600 dark:hover:text-red-400 underline underline-offset-2 cursor-pointer"
+            >
+              清空本地缓存
+            </button>
+          )
+        ) : (
+          <span>支持拖放文件/文件夹</span>
+        )}
         {hasBuiltinFonts ? (
           <button
             type="button"
             onClick={onClearBuiltinFonts}
-            className="hover:text-zinc-900 dark:hover:text-zinc-200 underline underline-offset-2 cursor-pointer"
+            className="hover:text-zinc-900 dark:hover:text-zinc-200 underline underline-offset-2 cursor-pointer shrink-0"
           >
             隐藏示例
           </button>
@@ -314,7 +415,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onRestoreBuiltinFonts}
-            className="hover:text-zinc-900 dark:hover:text-zinc-200 underline underline-offset-2 cursor-pointer"
+            className="hover:text-zinc-900 dark:hover:text-zinc-200 underline underline-offset-2 cursor-pointer shrink-0"
           >
             恢复示例
           </button>

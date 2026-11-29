@@ -4,6 +4,7 @@ import type {
   FontFormat,
   FontStyleCategory,
   FontStyleVariant,
+  MangaRoleTag,
   ParsedFontMetadata,
 } from '../types/font';
 
@@ -231,13 +232,43 @@ function testSampleGlyphs(font: opentype.Font, chars: string): boolean {
   return matched >= Math.ceil(chars.length * 0.4);
 }
 
-export async function loadLocalFontFile(
-  extracted: ExtractedFile,
-  indexSeed: number
-): Promise<FontStyleVariant> {
-  const { file, relativePath } = extracted;
-  const buffer = await file.arrayBuffer();
-  const format = getFontFormat(file.name);
+export const MANGA_ROLE_LABELS: Record<MangaRoleTag, string> = {
+  dialog: '日常对话',
+  monologue: '内心独白',
+  chibi: '吐槽卖萌',
+  sfx: '呐喊拟声',
+  narration: '旁白字幕',
+  symbols: '符号专用',
+};
+
+export const MANGA_CRITICAL_SYMBOLS = '…—！？‼⁈「」『』【】♡♥★☆♪～';
+
+export function getMissingMangaSymbols(variant: FontStyleVariant): string[] {
+  if (!variant.opentypeFont) return [];
+  const missing: string[] = [];
+  for (const ch of Array.from(MANGA_CRITICAL_SYMBOLS)) {
+    try {
+      if (variant.opentypeFont.charToGlyphIndex(ch) === 0) {
+        missing.push(ch);
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return missing;
+}
+
+export async function loadLocalFontFromBuffer(params: {
+  buffer: ArrayBuffer;
+  fileName: string;
+  relativePath: string;
+  fileSizeBytes: number;
+  storageKey: string;
+  indexSeed: number;
+}): Promise<FontStyleVariant> {
+  const { buffer, fileName, relativePath, fileSizeBytes, storageKey, indexSeed } =
+    params;
+  const format = getFontFormat(fileName);
   const uniqueCssFamily = `LocalTypeFolio_${Date.now()}_${indexSeed}_${Math.random()
     .toString(36)
     .slice(2, 7)}`;
@@ -255,7 +286,7 @@ export async function loadLocalFontFile(
     parsedFont = undefined;
   }
 
-  const fallbackBase = cleanFileBaseName(file.name);
+  const fallbackBase = cleanFileBaseName(fileName);
   let metadata: ParsedFontMetadata;
 
   if (parsedFont) {
@@ -297,13 +328,17 @@ export async function loadLocalFontFile(
     const description =
       pickNameRecord(names.description, true) || pickNameRecord(names.description, false) || '';
 
-    const os2 = (parsedFont.tables as Record<string, unknown>)?.os2 as
+    const tables = parsedFont.tables as Record<string, unknown>;
+    const os2 = tables?.os2 as
       | { usWeightClass?: number; panose?: number[] }
       | undefined;
-    const post = (parsedFont.tables as Record<string, unknown>)?.post as
+    const post = tables?.post as
       | { isFixedPitch?: number }
       | undefined;
-    const fvar = (parsedFont.tables as Record<string, unknown>)?.fvar as
+    const gsub = tables?.gsub as
+      | { features?: Array<{ tag?: string }> }
+      | undefined;
+    const fvar = tables?.fvar as
       | {
           axes?: Array<{
             tag: string;
@@ -315,13 +350,16 @@ export async function loadLocalFontFile(
         }
       | undefined;
 
-    const weightClass = os2?.usWeightClass || inferWeightFromSubfamily(subfamily, file.name);
-    const isItalic = /italic|oblique|斜体/i.test(`${subfamily} ${file.name}`);
+    const weightClass = os2?.usWeightClass || inferWeightFromSubfamily(subfamily, fileName);
+    const isItalic = /italic|oblique|斜体/i.test(`${subfamily} ${fileName}`);
     const isMonospace =
       Boolean(post?.isFixedPitch) ||
       (os2?.panose?.[3] === 9) ||
-      /mono|code|consolas|courier|等宽/i.test(`${enFamily} ${file.name}`);
+      /mono|code|consolas|courier|等宽/i.test(`${enFamily} ${fileName}`);
     const isVariable = Boolean(fvar?.axes && fvar.axes.length > 0);
+    const hasVerticalAlternates = Boolean(
+      gsub?.features?.some((feat) => feat.tag === 'vert' || feat.tag === 'vrt2')
+    );
 
     const supportsCJK = testSampleGlyphs(parsedFont, '一永中国字文人天');
     const supportsLatin = testSampleGlyphs(parsedFont, 'AaBbCcEeRrSs');
@@ -344,6 +382,7 @@ export async function loadLocalFontFile(
       isItalic,
       isMonospace,
       isVariable,
+      hasVerticalAlternates,
       supportsCJK,
       supportsLatin,
       variableAxes: fvar?.axes?.map((ax) => ({
@@ -355,7 +394,6 @@ export async function loadLocalFontFile(
       })),
     };
   } else {
-    // Fallback metadata for WOFF2 / TTC when binary tables aren't parsed
     const parts = fallbackBase.split(/\s+/);
     const maybeSubfamily =
       parts.length > 1 &&
@@ -366,7 +404,7 @@ export async function loadLocalFontFile(
         : 'Regular';
     const guessedFamily = parts.join(' ') || fallbackBase;
     const hasCJKInName = /[\u4e00-\u9fff]/.test(guessedFamily);
-    const isMonospace = /mono|code|consolas|courier|等宽/i.test(file.name);
+    const isMonospace = /mono|code|consolas|courier|等宽/i.test(fileName);
 
     metadata = {
       fullName: fallbackBase,
@@ -382,11 +420,12 @@ export async function loadLocalFontFile(
       description: `${format} 本地字体文件`,
       numGlyphs: null,
       unitsPerEm: null,
-      weightClass: inferWeightFromSubfamily(maybeSubfamily, file.name),
-      isItalic: /italic|oblique/i.test(file.name),
+      weightClass: inferWeightFromSubfamily(maybeSubfamily, fileName),
+      isItalic: /italic|oblique/i.test(fileName),
       isMonospace,
-      isVariable: /variable|vf/i.test(file.name),
-      supportsCJK: hasCJKInName || /sc|tc|cn|tw|hk|jp|cjk|han|song|hei|kai|fang/i.test(file.name),
+      isVariable: /variable|vf/i.test(fileName),
+      hasVerticalAlternates: false,
+      supportsCJK: hasCJKInName || /sc|tc|cn|tw|hk|jp|cjk|han|song|hei|kai|fang/i.test(fileName),
       supportsLatin: true,
     };
   }
@@ -398,12 +437,31 @@ export async function loadLocalFontFile(
     weight: metadata.weightClass,
     isItalic: metadata.isItalic,
     format,
-    fileName: file.name,
+    fileName,
     relativePath,
-    fileSizeBytes: file.size,
+    fileSizeBytes,
+    storageKey,
     metadata,
     opentypeFont: parsedFont,
   };
+}
+
+export async function loadLocalFontFile(
+  extracted: ExtractedFile,
+  indexSeed: number
+): Promise<{ variant: FontStyleVariant; buffer: ArrayBuffer; storageKey: string }> {
+  const { file, relativePath } = extracted;
+  const buffer = await file.arrayBuffer();
+  const storageKey = `${relativePath || file.name}::${file.size}`;
+  const variant = await loadLocalFontFromBuffer({
+    buffer,
+    fileName: file.name,
+    relativePath,
+    fileSizeBytes: file.size,
+    storageKey,
+    indexSeed,
+  });
+  return { variant, buffer, storageKey };
 }
 
 export function groupVariantsIntoFamilies(
@@ -447,6 +505,9 @@ export function groupVariantsIntoFamilies(
     const supportsLatin = sorted.some((v) => v.metadata.supportsLatin);
     const isMonospace = sorted.some((v) => v.metadata.isMonospace);
     const isVariable = sorted.some((v) => v.metadata.isVariable);
+    const hasVerticalAlternates = sorted.some(
+      (v) => v.metadata.hasVerticalAlternates
+    );
 
     const category = inferFontCategory(
       `${displayName} ${englishName} ${primary.fileName}`,
@@ -454,8 +515,13 @@ export function groupVariantsIntoFamilies(
       isMonospace
     );
 
+    const storageGroupKey = `${source}::${displayName.trim().toLowerCase()}::${englishName
+      .trim()
+      .toLowerCase()}`;
+
     families.push({
       id: `${source}_${primary.id}`,
+      storageGroupKey,
       displayName,
       englishName,
       category,
@@ -464,6 +530,7 @@ export function groupVariantsIntoFamilies(
       supportsLatin,
       isMonospace,
       isVariable,
+      hasVerticalAlternates,
       importedAt: now,
       variants: sorted,
     });
@@ -676,6 +743,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
         isItalic: Boolean(st.italic),
         isMonospace: d.isMonospace,
         isVariable: false,
+        hasVerticalAlternates: d.supportsCJK,
         supportsCJK: d.supportsCJK,
         supportsLatin: d.supportsLatin,
       },
@@ -683,6 +751,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
 
     return {
       id: d.id,
+      storageGroupKey: `builtin::${d.id}`,
       displayName: d.displayName,
       englishName: d.englishName,
       category: d.category,
@@ -691,6 +760,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
       supportsLatin: d.supportsLatin,
       isMonospace: d.isMonospace,
       isVariable: false,
+      hasVerticalAlternates: d.supportsCJK,
       importedAt: 0,
       variants,
     };

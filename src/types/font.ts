@@ -15,6 +15,16 @@ export type FontStyleCategory =
   | 'mono'        // 等宽
   | 'other';      // 其他
 
+export type MangaRoleTag =
+  | 'dialog'     // 日常对话
+  | 'monologue'  // 内心独白
+  | 'chibi'      // 吐槽卖萌
+  | 'sfx'        // 呐喊拟声
+  | 'narration'  // 旁白字幕
+  | 'symbols';   // 符号专用
+
+export type BubbleStyle = 'none' | 'oval' | 'monologue' | 'shout';
+
 export type ScriptScope = 'all' | 'cjk' | 'latin' | 'numbers';
 
 export type WritingMode = 'horizontal' | 'vertical';
@@ -25,7 +35,7 @@ export type SortOption = 'name-asc' | 'name-desc' | 'styles-desc' | 'recent';
 
 export type CollectionFilter = 'all' | 'local' | 'favorites' | 'recent' | 'compare';
 
-export type FeatureFilter = 'variable' | 'multi-style' | 'monospace';
+export type FeatureFilter = 'variable' | 'multi-style' | 'monospace' | 'vert';
 
 export type InspectorTab = 'tester' | 'specimens' | 'glyphs' | 'info';
 
@@ -47,6 +57,7 @@ export interface ParsedFontMetadata {
   isItalic: boolean;
   isMonospace: boolean;
   isVariable: boolean;
+  hasVerticalAlternates: boolean;
   supportsCJK: boolean;
   supportsLatin: boolean;
   variableAxes?: Array<{
@@ -68,13 +79,14 @@ export interface FontStyleVariant {
   fileName: string;
   relativePath?: string;
   fileSizeBytes: number;
+  storageKey?: string;
   metadata: ParsedFontMetadata;
   opentypeFont?: opentype.Font;
-  objectUrl?: string;
 }
 
 export interface FontFamilyItem {
   id: string;
+  storageGroupKey: string;
   displayName: string;
   englishName: string;
   category: FontStyleCategory;
@@ -83,8 +95,27 @@ export interface FontFamilyItem {
   supportsLatin: boolean;
   isMonospace: boolean;
   isVariable: boolean;
+  hasVerticalAlternates: boolean;
   importedAt: number;
   variants: FontStyleVariant[];
+}
+
+export interface FontUserMeta {
+  tags: MangaRoleTag[];
+  note: string;
+}
+
+export interface SymbolPairingConfig {
+  enabled: boolean;
+  symbolFamilyId: string;
+  scalePercent: number;
+  offsetEm: number;
+}
+
+export interface MangaEffectConfig {
+  bubbleStyle: BubbleStyle;
+  strokeWidth: number;
+  strokeColor: 'white' | 'black';
 }
 
 export interface ImportSummary {

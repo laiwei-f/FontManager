@@ -13,10 +13,12 @@ import {
   List,
   Maximize2,
   Menu,
+  MessageSquare,
   Plus,
   Rows2,
   Search,
   SlidersHorizontal,
+  Sparkles,
   SunMoon,
   Upload,
   X,
@@ -26,14 +28,19 @@ import { FontCard } from './components/FontCard';
 import { InspectorPanel } from './components/InspectorPanel';
 import { Sidebar } from './components/Sidebar';
 import type {
+  BubbleStyle,
   CollectionFilter,
   FeatureFilter,
   FontFamilyItem,
   FontStyleCategory,
   FontStyleVariant,
+  FontUserMeta,
   ImportSummary,
+  MangaEffectConfig,
+  MangaRoleTag,
   ScriptScope,
   SortOption,
+  SymbolPairingConfig,
   ViewMode,
   WritingMode,
 } from './types/font';
@@ -45,24 +52,37 @@ import {
   groupVariantsIntoFamilies,
   isSupportedFontFile,
   loadLocalFontFile,
+  loadLocalFontFromBuffer,
   type ExtractedFile,
 } from './utils/fontLoader';
+import {
+  clearAllStoredFonts,
+  deleteStoredFontsByKeys,
+  loadAllStoredFonts,
+  saveStoredFonts,
+  type StoredFontRecord,
+} from './utils/fontStorage';
 
 const PRESET_TEXTS = {
   prose:
     '傍晚的臺北，騎樓下掛著燈籠，轉角的麵攤飄來陣陣香氣。老闆端上熱騰騰的餛飩麵，笑著說：「趁熱吃，湯頭剛熬好。」',
+  mangaDialog:
+    '「唔……那个……」「别开玩笑了——！！」「真的吗！？太好了♡♪」',
+  mangaCheck:
+    '…… —— ！？ ‼ ⁈ 「」 『』 【】 ♡ ♥ ★ ☆ ♪ ～ 臺 裏 著 嚇 懵 嘶',
   poetry:
     '山中何事？松花釀酒，春水煎茶。清風徐來，水波不興，舉酒屬客，誦明月之詩。',
   latin:
-    'Typography is the craft of endowing human language with a durable visual form. Pack my box with five dozen liquor jugs.',
+    'Typography is the craft of endowing human language with a durable visual form.',
   numbers:
-    '2026年11月29日 · 04:32:18 · ¥1,280.50 · № 01–99 · 「字與字之間的留白」',
+    '2026年11月29日 · 04:32:18 · ¥1,280.50 · № 01–99',
 };
 
 const STORAGE_FAVORITES = 'typefolio_favorites_v1';
 const STORAGE_THEME = 'typefolio_theme_v1';
 const STORAGE_WRITING_MODE = 'typefolio_writing_mode_v1';
 const STORAGE_CARD_SIZE = 'typefolio_card_size_v1';
+const STORAGE_USER_META = 'typefolio_user_meta_v1';
 
 export default function App() {
   // Font State
@@ -77,6 +97,9 @@ export default function App() {
   const [selectedCategory, setSelectedCategory] = useState<
     FontStyleCategory | 'all'
   >('all');
+  const [selectedRoleTag, setSelectedRoleTag] = useState<MangaRoleTag | 'all'>(
+    'all'
+  );
   const [activeFeatures, setActiveFeatures] = useState<FeatureFilter[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortBy, setSortBy] = useState<SortOption>('name-asc');
@@ -120,6 +143,33 @@ export default function App() {
   const [onlyCompleteSupport, setOnlyCompleteSupport] =
     useState<boolean>(false);
   const [showSpacingPopover, setShowSpacingPopover] = useState<boolean>(false);
+  const [showSymbolPopover, setShowSymbolPopover] = useState<boolean>(false);
+  const [showBubblePopover, setShowBubblePopover] = useState<boolean>(false);
+
+  // Manga Symbol Pairing & Bubble/Stroke Effects
+  const [symbolPairing, setSymbolPairing] = useState<SymbolPairingConfig>({
+    enabled: false,
+    symbolFamilyId: 'builtin_noto_sans',
+    scalePercent: 100,
+    offsetEm: 0,
+  });
+  const [mangaEffects, setMangaEffects] = useState<MangaEffectConfig>({
+    bubbleStyle: 'none',
+    strokeWidth: 0,
+    strokeColor: 'white',
+  });
+
+  // User Tags & Notes per Font Family
+  const [userMetaMap, setUserMetaMap] = useState<Record<string, FontUserMeta>>(
+    () => {
+      try {
+        const raw = localStorage.getItem(STORAGE_USER_META);
+        return raw ? (JSON.parse(raw) as Record<string, FontUserMeta>) : {};
+      } catch {
+        return {};
+      }
+    }
+  );
 
   // Dark Mode
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -188,6 +238,45 @@ export default function App() {
     );
   }, [cardWidth, cardHeight, cardFixedWidth]);
 
+  useEffect(() => {
+    localStorage.setItem(STORAGE_USER_META, JSON.stringify(userMetaMap));
+  }, [userMetaMap]);
+
+  // Restore cached local fonts from IndexedDB on startup
+  useEffect(() => {
+    let cancelled = false;
+    loadAllStoredFonts().then(async (records) => {
+      if (cancelled || records.length === 0) return;
+      const restoredVariants: FontStyleVariant[] = [];
+      for (let i = 0; i < records.length; i++) {
+        const rec = records[i];
+        try {
+          const variant = await loadLocalFontFromBuffer({
+            buffer: rec.buffer,
+            fileName: rec.fileName,
+            relativePath: rec.relativePath,
+            fileSizeBytes: rec.fileSizeBytes,
+            storageKey: rec.key,
+            indexSeed: i,
+          });
+          restoredVariants.push(variant);
+        } catch {
+          // skip corrupted cached font
+        }
+      }
+      if (!cancelled && restoredVariants.length > 0) {
+        const restoredFamilies = groupVariantsIntoFamilies(
+          restoredVariants,
+          'local'
+        );
+        setLocalFonts(restoredFamilies);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Ensure folder input gets webkitdirectory attribute cleanly
   useEffect(() => {
     if (folderInputRef.current) {
@@ -201,7 +290,26 @@ export default function App() {
     [localFonts, builtinFonts]
   );
 
-  // Process imported extracted files
+  // Resolved symbol pairing props
+  const resolvedSymbolPairing = useMemo(() => {
+    if (!symbolPairing.enabled) return undefined;
+    const symFamily =
+      allFonts.find((f) => f.id === symbolPairing.symbolFamilyId) ||
+      allFonts[0];
+    const symVariant =
+      symFamily?.variants.find((v) => v.weight === 400 && !v.isItalic) ||
+      symFamily?.variants[0];
+    if (!symVariant) return undefined;
+    return {
+      enabled: true,
+      cssFamily: symVariant.cssFamily,
+      weight: symFamily.source === 'builtin' ? symVariant.weight : undefined,
+      scalePercent: symbolPairing.scalePercent,
+      offsetEm: symbolPairing.offsetEm,
+    };
+  }, [symbolPairing, allFonts]);
+
+  // Process imported extracted files + save to IndexedDB
   const processImportedFiles = useCallback(
     async (extractedList: ExtractedFile[]) => {
       if (extractedList.length === 0) return;
@@ -223,22 +331,37 @@ export default function App() {
       setIsImporting(true);
 
       const loadedVariants: FontStyleVariant[] = [];
+      const recordsToSave: StoredFontRecord[] = [];
       let failedCount = 0;
 
       for (let i = 0; i < fontFiles.length; i++) {
         try {
-          const variant = await loadLocalFontFile(fontFiles[i], i);
+          const { variant, buffer, storageKey } = await loadLocalFontFile(
+            fontFiles[i],
+            i
+          );
           loadedVariants.push(variant);
+          recordsToSave.push({
+            key: storageKey,
+            fileName: variant.fileName,
+            relativePath: variant.relativePath || variant.fileName,
+            fileSizeBytes: variant.fileSizeBytes,
+            importedAt: Date.now(),
+            buffer,
+          });
         } catch {
           failedCount++;
         }
+      }
+
+      if (recordsToSave.length > 0) {
+        void saveStoredFonts(recordsToSave);
       }
 
       if (loadedVariants.length > 0) {
         const newFamilies = groupVariantsIntoFamilies(loadedVariants, 'local');
 
         setLocalFonts((prev) => {
-          // Merge variants with same displayName if already imported locally
           const next = [...prev];
           for (const incoming of newFamilies) {
             const existingIdx = next.findIndex(
@@ -249,9 +372,15 @@ export default function App() {
                   incoming.englishName.toLowerCase()
             );
             if (existingIdx >= 0) {
+              const existingKeys = new Set(
+                next[existingIdx].variants.map((v) => v.storageKey)
+              );
+              const freshVariants = incoming.variants.filter(
+                (v) => !v.storageKey || !existingKeys.has(v.storageKey)
+              );
               const mergedVariants = [
                 ...next[existingIdx].variants,
-                ...incoming.variants,
+                ...freshVariants,
               ].sort((a, b) => a.weight - b.weight);
               next[existingIdx] = {
                 ...next[existingIdx],
@@ -259,6 +388,9 @@ export default function App() {
                 importedAt: incoming.importedAt,
                 isVariable:
                   next[existingIdx].isVariable || incoming.isVariable,
+                hasVerticalAlternates:
+                  next[existingIdx].hasVerticalAlternates ||
+                  incoming.hasVerticalAlternates,
               };
             } else {
               next.unshift(incoming);
@@ -354,7 +486,17 @@ export default function App() {
       other: 0,
     };
 
+    const roles: Record<MangaRoleTag, number> = {
+      dialog: 0,
+      monologue: 0,
+      chibi: 0,
+      sfx: 0,
+      narration: 0,
+      symbols: 0,
+    };
+
     const features: Record<FeatureFilter, number> = {
+      vert: 0,
       variable: 0,
       'multi-style': 0,
       monospace: 0,
@@ -362,6 +504,13 @@ export default function App() {
 
     for (const f of allFonts) {
       categories[f.category] = (categories[f.category] || 0) + 1;
+      const meta = userMetaMap[f.storageGroupKey];
+      if (meta?.tags) {
+        for (const t of meta.tags) {
+          roles[t] = (roles[t] || 0) + 1;
+        }
+      }
+      if (f.hasVerticalAlternates) features.vert++;
       if (f.isVariable) features.variable++;
       if (f.variants.length > 1) features['multi-style']++;
       if (f.isMonospace) features.monospace++;
@@ -377,9 +526,10 @@ export default function App() {
       compare: compareIds.filter((id) => allFonts.some((f) => f.id === id))
         .length,
       categories,
+      roles,
       features,
     };
-  }, [allFonts, localFonts, favorites, recentIds, compareIds]);
+  }, [allFonts, localFonts, favorites, recentIds, compareIds, userMetaMap]);
 
   // Filtered & Sorted Fonts
   const filteredFonts = useMemo(() => {
@@ -416,7 +566,17 @@ export default function App() {
       list = list.filter((f) => f.category === selectedCategory);
     }
 
-    // 4. Features
+    // 4. Manga Role Tag
+    if (selectedRoleTag !== 'all') {
+      list = list.filter((f) =>
+        userMetaMap[f.storageGroupKey]?.tags?.includes(selectedRoleTag)
+      );
+    }
+
+    // 5. Features
+    if (activeFeatures.includes('vert')) {
+      list = list.filter((f) => f.hasVerticalAlternates);
+    }
     if (activeFeatures.includes('variable')) {
       list = list.filter((f) => f.isVariable);
     }
@@ -427,7 +587,7 @@ export default function App() {
       list = list.filter((f) => f.isMonospace);
     }
 
-    // 5. Missing glyph filter
+    // 6. Missing glyph filter
     if (onlyCompleteSupport) {
       list = list.filter((f) => {
         const primary = f.variants[0];
@@ -436,13 +596,16 @@ export default function App() {
       });
     }
 
-    // 6. Search Query
+    // 7. Search Query
     const q = searchQuery.trim().toLowerCase();
     if (q) {
       list = list.filter(
         (f) =>
           f.displayName.toLowerCase().includes(q) ||
           f.englishName.toLowerCase().includes(q) ||
+          (userMetaMap[f.storageGroupKey]?.note || '')
+            .toLowerCase()
+            .includes(q) ||
           f.variants.some(
             (v) =>
               v.fileName.toLowerCase().includes(q) ||
@@ -451,7 +614,7 @@ export default function App() {
       );
     }
 
-    // 7. Sort
+    // 8. Sort
     if (collection !== 'recent') {
       list.sort((a, b) => {
         if (sortBy === 'name-asc') {
@@ -479,11 +642,13 @@ export default function App() {
     compareIds,
     scriptScope,
     selectedCategory,
+    selectedRoleTag,
     activeFeatures,
     onlyCompleteSupport,
     previewText,
     searchQuery,
     sortBy,
+    userMetaMap,
   ]);
 
   const activeInspectorFamily = useMemo(() => {
@@ -525,12 +690,51 @@ export default function App() {
   };
 
   const handleRemoveLocal = (familyId: string) => {
+    const target = localFonts.find((f) => f.id === familyId);
+    if (target) {
+      const keys = target.variants
+        .map((v) => v.storageKey)
+        .filter((k): k is string => Boolean(k));
+      void deleteStoredFontsByKeys(keys);
+    }
     setLocalFonts((prev) => prev.filter((f) => f.id !== familyId));
     setCompareIds((prev) => prev.filter((id) => id !== familyId));
     setRecentIds((prev) => prev.filter((id) => id !== familyId));
     if (inspectorTarget?.familyId === familyId) {
       setInspectorTarget(null);
     }
+  };
+
+  const handleClearAllLocalFonts = () => {
+    void clearAllStoredFonts();
+    setLocalFonts([]);
+    if (inspectorTarget && !builtinFonts.some((f) => f.id === inspectorTarget.familyId)) {
+      setInspectorTarget(null);
+    }
+  };
+
+  const handleToggleRoleTag = (storageGroupKey: string, tag: MangaRoleTag) => {
+    setUserMetaMap((prev) => {
+      const curr = prev[storageGroupKey] || { tags: [], note: '' };
+      const exists = curr.tags.includes(tag);
+      const nextTags = exists
+        ? curr.tags.filter((t) => t !== tag)
+        : [...curr.tags, tag];
+      return {
+        ...prev,
+        [storageGroupKey]: { ...curr, tags: nextTags },
+      };
+    });
+  };
+
+  const handleUpdateNote = (storageGroupKey: string, note: string) => {
+    setUserMetaMap((prev) => {
+      const curr = prev[storageGroupKey] || { tags: [], note: '' };
+      return {
+        ...prev,
+        [storageGroupKey]: { ...curr, note },
+      };
+    });
   };
 
   const handleToggleFeature = (feature: FeatureFilter) => {
@@ -544,6 +748,7 @@ export default function App() {
   const handleResetFilters = () => {
     setScriptScope('all');
     setSelectedCategory('all');
+    setSelectedRoleTag('all');
     setActiveFeatures([]);
     setSearchQuery('');
     setOnlyCompleteSupport(false);
@@ -586,6 +791,8 @@ export default function App() {
         onSelectScriptScope={setScriptScope}
         selectedCategory={selectedCategory}
         onSelectCategory={setSelectedCategory}
+        selectedRoleTag={selectedRoleTag}
+        onSelectRoleTag={setSelectedRoleTag}
         activeFeatures={activeFeatures}
         onToggleFeature={handleToggleFeature}
         counts={counts}
@@ -596,6 +803,7 @@ export default function App() {
         onRestoreBuiltinFonts={() =>
           setBuiltinFonts(createBuiltinStarterFonts())
         }
+        onClearAllLocalFonts={handleClearAllLocalFonts}
         onResetAllFilters={handleResetFilters}
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
@@ -706,10 +914,12 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-1.5 border-t border-zinc-100 dark:border-zinc-800/80 text-xs">
                 {/* Text Presets & Missing Glyph Check */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     {(
                       [
                         ['prose', '散文'],
+                        ['mangaDialog', '漫画对白'],
+                        ['mangaCheck', '符号体检'],
                         ['poetry', '诗词'],
                         ['latin', '英文'],
                         ['numbers', '数字'],
@@ -760,8 +970,8 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Writing Mode (Horizontal/Vertical), Size Slider, Spacing, Theme */}
-                <div className="flex flex-wrap items-center gap-2.5 ml-auto">
+                {/* Writing Mode (Horizontal/Vertical), Symbol Pairing, Bubble/Stroke, Size Slider, Spacing, Theme */}
+                <div className="flex flex-wrap items-center gap-2 ml-auto">
                   {/* Horizontal vs Vertical Segmented Switch */}
                   <div className="flex items-center gap-0.5 bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg">
                     <button
@@ -805,6 +1015,251 @@ export default function App() {
                     </button>
                   )}
 
+                  {/* Dual-Font Symbol Pairing Popover */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSymbolPopover((v) => !v);
+                        setShowBubblePopover(false);
+                        setShowSpacingPopover(false);
+                      }}
+                      className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] transition-colors whitespace-nowrap cursor-pointer ${
+                        symbolPairing.enabled
+                          ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 font-medium'
+                          : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100'
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>符号混搭</span>
+                    </button>
+
+                    {showSymbolPopover && (
+                      <div className="absolute right-0 mt-2 w-72 p-4 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-xl z-30 space-y-3 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-zinc-800 dark:text-zinc-100">
+                            正文 + 符号双字体混搭
+                          </span>
+                          <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={symbolPairing.enabled}
+                              onChange={(e) =>
+                                setSymbolPairing((p) => ({
+                                  ...p,
+                                  enabled: e.target.checked,
+                                }))
+                              }
+                              className="rounded accent-zinc-900 dark:accent-zinc-100"
+                            />
+                            <span>启用</span>
+                          </label>
+                        </div>
+
+                        <p className="text-[11px] text-zinc-400 leading-relaxed">
+                          启用后，标点、感叹号、数字与 ♡♪ 等符号将使用下方指定字体渲染，方便筛选配对组合。
+                        </p>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-[11px] text-zinc-500">
+                            符号/数字专用字体
+                          </label>
+                          <select
+                            value={symbolPairing.symbolFamilyId}
+                            onChange={(e) =>
+                              setSymbolPairing((p) => ({
+                                ...p,
+                                enabled: true,
+                                symbolFamilyId: e.target.value,
+                              }))
+                            }
+                            className="w-full text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-1.5 text-zinc-800 dark:text-zinc-200"
+                          >
+                            {allFonts.map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.displayName}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-[11px] text-zinc-500">
+                            <span>符号字号比例</span>
+                            <span className="font-mono tabular-nums">
+                              {symbolPairing.scalePercent}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={70}
+                            max={150}
+                            step={5}
+                            value={symbolPairing.scalePercent}
+                            onChange={(e) =>
+                              setSymbolPairing((p) => ({
+                                ...p,
+                                scalePercent: Number(e.target.value),
+                              }))
+                            }
+                            className="studio-slider w-full bg-zinc-200 dark:bg-zinc-700"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-[11px] text-zinc-500">
+                            <span>符号位置微调</span>
+                            <span className="font-mono tabular-nums">
+                              {symbolPairing.offsetEm.toFixed(2)}em
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-0.25}
+                            max={0.25}
+                            step={0.02}
+                            value={symbolPairing.offsetEm}
+                            onChange={(e) =>
+                              setSymbolPairing((p) => ({
+                                ...p,
+                                offsetEm: Number(e.target.value),
+                              }))
+                            }
+                            className="studio-slider w-full bg-zinc-200 dark:bg-zinc-700"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Speech Bubble & Stroke Popover */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowBubblePopover((v) => !v);
+                        setShowSymbolPopover(false);
+                        setShowSpacingPopover(false);
+                      }}
+                      className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] transition-colors whitespace-nowrap cursor-pointer ${
+                        mangaEffects.bubbleStyle !== 'none' ||
+                        mangaEffects.strokeWidth > 0
+                          ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 font-medium'
+                          : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100'
+                      }`}
+                    >
+                      <MessageSquare className="w-3 h-3" />
+                      <span>气泡描边</span>
+                    </button>
+
+                    {showBubblePopover && (
+                      <div className="absolute right-0 mt-2 w-68 p-4 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-xl z-30 space-y-3 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-zinc-800 dark:text-zinc-100">
+                            漫画气泡与描边模拟
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMangaEffects({
+                                bubbleStyle: 'none',
+                                strokeWidth: 0,
+                                strokeColor: 'white',
+                              })
+                            }
+                            className="text-[11px] text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                          >
+                            关闭特效
+                          </button>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="block text-[11px] text-zinc-500">
+                            对白气泡框样式
+                          </span>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {(
+                              [
+                                ['none', '普通卡片'],
+                                ['oval', '椭圆对话'],
+                                ['monologue', '黑底独白'],
+                                ['shout', '呐喊爆框'],
+                              ] as Array<[BubbleStyle, string]>
+                            ).map(([key, label]) => (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() =>
+                                  setMangaEffects((m) => ({
+                                    ...m,
+                                    bubbleStyle: key,
+                                  }))
+                                }
+                                className={`py-1.5 px-2 rounded-md text-[11px] border transition-colors cursor-pointer ${
+                                  mangaEffects.bubbleStyle === key
+                                    ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 font-medium'
+                                    : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5 pt-1">
+                          <div className="flex justify-between text-[11px] text-zinc-500">
+                            <span>外轮廓描边（拟声词/压图）</span>
+                            <span className="font-mono tabular-nums">
+                              {mangaEffects.strokeWidth} px
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={6}
+                            step={0.5}
+                            value={mangaEffects.strokeWidth}
+                            onChange={(e) =>
+                              setMangaEffects((m) => ({
+                                ...m,
+                                strokeWidth: Number(e.target.value),
+                              }))
+                            }
+                            className="studio-slider w-full bg-zinc-200 dark:bg-zinc-700"
+                          />
+                        </div>
+
+                        {mangaEffects.strokeWidth > 0 && (
+                          <div className="flex items-center gap-2 pt-0.5">
+                            <span className="text-[11px] text-zinc-500">
+                              描边颜色：
+                            </span>
+                            {(['white', 'black'] as const).map((clr) => (
+                              <button
+                                key={clr}
+                                type="button"
+                                onClick={() =>
+                                  setMangaEffects((m) => ({
+                                    ...m,
+                                    strokeColor: clr,
+                                  }))
+                                }
+                                className={`px-2 py-0.5 rounded text-[11px] border cursor-pointer ${
+                                  mangaEffects.strokeColor === clr
+                                    ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                                    : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+                                }`}
+                              >
+                                {clr === 'white' ? '白描边' : '黑描边'}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Font Size Slider */}
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] text-zinc-400 font-medium">
@@ -828,7 +1283,11 @@ export default function App() {
                   <div className="relative">
                     <button
                       type="button"
-                      onClick={() => setShowSpacingPopover((v) => !v)}
+                      onClick={() => {
+                        setShowSpacingPopover((v) => !v);
+                        setShowSymbolPopover(false);
+                        setShowBubblePopover(false);
+                      }}
                       title="自定义卡片宽高、行高与字距"
                       className={`flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] transition-colors whitespace-nowrap cursor-pointer ${
                         showSpacingPopover
@@ -1093,8 +1552,11 @@ export default function App() {
               fontSize={fontSize}
               lineHeight={lineHeight}
               letterSpacing={letterSpacing}
+              previewHeight={cardHeight}
               writingMode={writingMode}
               verticalUpright={verticalUpright}
+              symbolPairing={resolvedSymbolPairing}
+              mangaEffects={mangaEffects}
               onRemoveFromCompare={handleToggleCompare}
               onClearCompare={() => setCompareIds([])}
               onBackToAll={() => setCollection('all')}
@@ -1160,6 +1622,9 @@ export default function App() {
                   writingMode={writingMode}
                   verticalUpright={verticalUpright}
                   viewMode="list"
+                  symbolPairing={resolvedSymbolPairing}
+                  mangaEffects={mangaEffects}
+                  userMeta={userMetaMap[family.storageGroupKey]}
                   isSelected={activeInspectorFamily?.id === family.id}
                   isFavorite={favorites.includes(family.id)}
                   isCompared={compareIds.includes(family.id)}
@@ -1192,6 +1657,9 @@ export default function App() {
                   writingMode={writingMode}
                   verticalUpright={verticalUpright}
                   viewMode="grid"
+                  symbolPairing={resolvedSymbolPairing}
+                  mangaEffects={mangaEffects}
+                  userMeta={userMetaMap[family.storageGroupKey]}
                   isSelected={activeInspectorFamily?.id === family.id}
                   isFavorite={favorites.includes(family.id)}
                   isCompared={compareIds.includes(family.id)}
@@ -1218,11 +1686,16 @@ export default function App() {
             family={activeInspectorFamily}
             initialVariantId={inspectorTarget?.variantId}
             globalPreviewText={previewText}
+            userMeta={userMetaMap[activeInspectorFamily.storageGroupKey]}
+            symbolPairing={resolvedSymbolPairing}
+            mangaEffects={mangaEffects}
             isFavorite={favorites.includes(activeInspectorFamily.id)}
             isCompared={compareIds.includes(activeInspectorFamily.id)}
             onClose={() => setInspectorTarget(null)}
             onToggleFavorite={handleToggleFavorite}
             onToggleCompare={handleToggleCompare}
+            onToggleRoleTag={handleToggleRoleTag}
+            onUpdateNote={handleUpdateNote}
           />
         </div>
       )}

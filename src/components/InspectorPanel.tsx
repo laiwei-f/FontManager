@@ -3,7 +3,9 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  Check,
   Columns2,
+  Copy,
   GitCompare,
   Info,
   LayoutGrid,
@@ -18,20 +20,41 @@ import {
 import type {
   FontFamilyItem,
   FontStyleVariant,
+  FontUserMeta,
   InspectorTab,
+  MangaEffectConfig,
+  MangaRoleTag,
   WritingMode,
 } from '../types/font';
-import { CATEGORY_LABELS, formatFileSize } from '../utils/fontLoader';
+import {
+  CATEGORY_LABELS,
+  MANGA_CRITICAL_SYMBOLS,
+  MANGA_ROLE_LABELS,
+  formatFileSize,
+  getMissingMangaSymbols,
+} from '../utils/fontLoader';
+import { BubbleWrapper, SpecimenTextRenderer } from './SpecimenTextRenderer';
 
 interface InspectorPanelProps {
   family: FontFamilyItem | null;
   initialVariantId?: string;
   globalPreviewText: string;
+  userMeta?: FontUserMeta;
+  symbolPairing?: {
+    enabled: boolean;
+    cssFamily?: string;
+    weight?: number;
+    scalePercent: number;
+    offsetEm: number;
+  };
+  mangaEffects?: MangaEffectConfig;
   isFavorite: boolean;
   isCompared: boolean;
   onClose: () => void;
   onToggleFavorite: (familyId: string) => void;
   onToggleCompare: (familyId: string) => void;
+  onToggleRoleTag: (storageGroupKey: string, tag: MangaRoleTag) => void;
+  onUpdateNote: (storageGroupKey: string, note: string) => void;
 }
 
 const SPECIMEN_SETS = [
@@ -95,24 +118,40 @@ const SPECIMEN_SETS = [
 ];
 
 const GLYPH_CHARSETS = {
-  cjk: '永字八法天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏春风桃李夏日荷花秋月梧桐冬雪梅香山川湖海风花雪月诗书礼乐琴棋书画',
+  manga: MANGA_CRITICAL_SYMBOLS + '！？～「」『』、。，；：·—…〇々〆ヶ',
+  cjk: '永字八法天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏臺裏著嚇懵嘶咻哇唔欸',
   latin: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz',
   numbers: '0123456789.,:;!?@#%&*()[]{}+-=/<>《》「」『』、。，；：？！—…',
 };
+
+const ALL_ROLE_TAGS: MangaRoleTag[] = [
+  'dialog',
+  'monologue',
+  'chibi',
+  'sfx',
+  'narration',
+  'symbols',
+];
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   family,
   initialVariantId,
   globalPreviewText,
+  userMeta,
+  symbolPairing,
+  mangaEffects,
   isFavorite,
   isCompared,
   onClose,
   onToggleFavorite,
   onToggleCompare,
+  onToggleRoleTag,
+  onUpdateNote,
 }) => {
   const [activeTab, setActiveTab] = useState<InspectorTab>('specimens');
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
   const [specimenIndex, setSpecimenIndex] = useState<number>(0);
+  const [copiedName, setCopiedName] = useState<boolean>(false);
 
   // Type Tester state
   const [testerText, setTesterText] = useState<string>(
@@ -195,17 +234,49 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       { key: 'info', label: '信息', icon: <Info className="w-3.5 h-3.5" /> },
     ];
 
+  const missingMangaSymbols = useMemo(
+    () => getMissingMangaSymbols(activeVariant),
+    [activeVariant]
+  );
+
+  const handleCopyFontName = async () => {
+    try {
+      await navigator.clipboard.writeText(family.displayName);
+      setCopiedName(true);
+      window.setTimeout(() => setCopiedName(false), 1600);
+    } catch {
+      // ignore
+    }
+  };
+
   return (
     <aside className="w-full md:w-[396px] xl:w-[424px] shrink-0 h-full bg-white dark:bg-zinc-900 border-l border-zinc-200/80 dark:border-zinc-800 flex flex-col">
       {/* Header */}
       <div className="px-5 pt-5 pb-3.5 border-b border-zinc-200/70 dark:border-zinc-800">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 truncate">
-              {family.displayName}
-            </h2>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                {family.displayName}
+              </h2>
+              <button
+                type="button"
+                onClick={handleCopyFontName}
+                title="复制字体名称到剪贴板"
+                className="p-1 rounded text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer shrink-0"
+              >
+                {copiedName ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
             <p className="text-xs text-zinc-400 dark:text-zinc-500 truncate mt-0.5">
               {family.englishName} · {CATEGORY_LABELS[family.category]}
+              {userMeta?.tags && userMeta.tags.length > 0
+                ? ` · ${userMeta.tags.map((t) => MANGA_ROLE_LABELS[t]).join(' / ')}`
+                : ''}
             </p>
           </div>
 
@@ -597,7 +668,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               }`}
             >
               {testerWritingMode === 'vertical' ? (
-                <div className="h-[340px] overflow-x-auto studio-scroll flex justify-end">
+                <div className="h-[260px] overflow-x-auto studio-scroll flex justify-end">
                   <div
                     contentEditable
                     suppressContentEditableWarning
@@ -623,7 +694,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <textarea
                   value={testerText}
                   onChange={(e) => setTesterText(e.target.value)}
-                  rows={8}
+                  rows={6}
                   style={{
                     ...fontStyleProps,
                     fontSize: `${testerSize}px`,
@@ -631,16 +702,78 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     letterSpacing: `${testerTracking}em`,
                     textAlign: testerAlign,
                   }}
-                  className="w-full min-h-[280px] bg-transparent resize-y outline-none"
+                  className="w-full min-h-[210px] bg-transparent resize-y outline-none"
                   placeholder="在此输入任意文字进行实时测试..."
                 />
               )}
             </div>
+
+            {(symbolPairing?.enabled || (mangaEffects && mangaEffects.bubbleStyle !== 'none')) && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                  混搭 / 气泡实时渲染效果预览
+                </div>
+                <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-[#F7F7F5] dark:bg-zinc-950">
+                  <BubbleWrapper
+                    bubbleStyle={mangaEffects?.bubbleStyle ?? 'none'}
+                    writingMode={testerWritingMode}
+                  >
+                    <SpecimenTextRenderer
+                      text={testerText}
+                      bodyStyle={{
+                        ...fontStyleProps,
+                        fontSize: `${Math.min(testerSize, 32)}px`,
+                        lineHeight: testerLeading,
+                        letterSpacing: `${testerTracking}em`,
+                      }}
+                      writingMode={testerWritingMode}
+                      verticalUpright={testerUpright}
+                      symbolPairing={symbolPairing}
+                      mangaEffects={mangaEffects}
+                      className={`max-h-[220px] overflow-auto ${
+                        mangaEffects?.bubbleStyle === 'monologue'
+                          ? 'text-zinc-50'
+                          : 'text-zinc-900 dark:text-zinc-100'
+                      }`}
+                    />
+                  </BubbleWrapper>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
         {activeTab === 'glyphs' && (
           <div className="space-y-6">
+            {/* Manga Symbol Health Banner */}
+            <div className="p-3.5 rounded-lg bg-[#FAFAF8] dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-zinc-800 dark:text-zinc-200">
+                  漫画高频符号与竖排体检
+                </span>
+                <span className="font-mono text-[11px] text-zinc-500">
+                  {activeVariant.metadata.hasVerticalAlternates
+                    ? '竖排标点特性 (vert): 支持'
+                    : '竖排标点特性: 未检测到'}
+                </span>
+              </div>
+              {activeVariant.opentypeFont ? (
+                missingMangaSymbols.length === 0 ? (
+                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                    常用漫画符号（… — ！？ 「」 ♡ ♪ ～）全部包含。
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                    缺少 {missingMangaSymbols.length} 个常用符号：{missingMangaSymbols.join(' ')}（建议配合「符号混搭」补全）
+                  </p>
+                )
+              ) : (
+                <p className="text-[11px] text-zinc-400">
+                  当前格式为系统/WOFF2，请在下方网格中目视检查符号与竖排对齐效果。
+                </p>
+              )}
+            </div>
+
             {/* Waterfall */}
             <div className="space-y-3">
               <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
@@ -660,7 +793,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       className="text-zinc-900 dark:text-zinc-100 truncate"
                     >
                       {family.supportsCJK
-                        ? '天地玄黄 宇宙洪荒 Quick Brown Fox'
+                        ? '「唔……真的吗——！？」♡♪ 臺裏著嚇'
                         : 'The quick brown fox jumps 0123456789'}
                     </div>
                   </div>
@@ -670,13 +803,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             {/* Interactive Glyph Table */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 shrink-0">
                   字符检视
                 </span>
                 <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-md text-[11px]">
                   {(
                     [
+                      ['manga', '漫画符号'],
                       ['cjk', '汉字'],
                       ['latin', '字母'],
                       ['numbers', '数字标点'],
@@ -686,7 +820,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       key={key}
                       type="button"
                       onClick={() => setGlyphGroup(key)}
-                      className={`px-2 py-1 rounded transition-colors cursor-pointer ${
+                      className={`px-2 py-1 rounded transition-colors cursor-pointer whitespace-nowrap ${
                         glyphGroup === key
                           ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 font-medium shadow-xs'
                           : 'text-zinc-500 dark:text-zinc-400'
@@ -760,6 +894,49 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {activeTab === 'info' && (
           <div className="space-y-5">
+            {/* Manga Role Tagging & Notes */}
+            <div className="space-y-3 p-3.5 rounded-lg bg-[#F7F7F5] dark:bg-zinc-800/60 border border-zinc-200/70 dark:border-zinc-800">
+              <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
+                漫画嵌字用途标签
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {ALL_ROLE_TAGS.map((tag) => {
+                  const active = userMeta?.tags?.includes(tag) ?? false;
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() =>
+                        onToggleRoleTag(family.storageGroupKey, tag)
+                      }
+                      className={`py-1.5 px-2 rounded-md text-[11px] border transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 font-medium'
+                          : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      }`}
+                    >
+                      {MANGA_ROLE_LABELS[tag]}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1.5 pt-1">
+                <label className="block text-[11px] text-zinc-500 dark:text-zinc-400">
+                  嵌字备注（自动保存）
+                </label>
+                <textarea
+                  rows={2}
+                  value={userMeta?.note ?? ''}
+                  onChange={(e) =>
+                    onUpdateNote(family.storageGroupKey, e.target.value)
+                  }
+                  placeholder="例如：适合Q版吐槽、缺部分繁体、需要搭配黑体符号..."
+                  className="w-full text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-2 text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400"
+                />
+              </div>
+            </div>
+
             {activeVariant.metadata.description && (
               <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300 bg-[#F7F7F5] dark:bg-zinc-800/60 p-3.5 rounded-lg">
                 {activeVariant.metadata.description}
@@ -771,6 +948,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 ['家族名称', activeVariant.metadata.localizedFamilyName],
                 ['英文家族名', activeVariant.metadata.familyName],
                 ['样式字重', `${activeVariant.subfamilyName} (${activeVariant.weight})`],
+                [
+                  '竖排标点特性',
+                  activeVariant.metadata.hasVerticalAlternates
+                    ? '支持 vert / vrt2'
+                    : '未检测到 vert 表',
+                ],
                 ['PostScript 名', activeVariant.metadata.postScriptName || '—'],
                 ['文件格式', activeVariant.format],
                 ['文件名称', activeVariant.fileName],

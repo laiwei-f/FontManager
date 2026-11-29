@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
 import { GitCompare, X } from 'lucide-react';
-import type { FontFamilyItem, WritingMode } from '../types/font';
+import type {
+  FontFamilyItem,
+  MangaEffectConfig,
+  WritingMode,
+} from '../types/font';
 import { CATEGORY_LABELS } from '../utils/fontLoader';
+import { BubbleWrapper, SpecimenTextRenderer } from './SpecimenTextRenderer';
 
 interface CompareViewProps {
   families: FontFamilyItem[];
@@ -9,8 +14,17 @@ interface CompareViewProps {
   fontSize: number;
   lineHeight: number;
   letterSpacing: number;
+  previewHeight: number;
   writingMode: WritingMode;
   verticalUpright: boolean;
+  symbolPairing?: {
+    enabled: boolean;
+    cssFamily?: string;
+    weight?: number;
+    scalePercent: number;
+    offsetEm: number;
+  };
+  mangaEffects?: MangaEffectConfig;
   onRemoveFromCompare: (familyId: string) => void;
   onClearCompare: () => void;
   onBackToAll: () => void;
@@ -22,8 +36,11 @@ export const CompareView: React.FC<CompareViewProps> = ({
   fontSize,
   lineHeight,
   letterSpacing,
+  previewHeight,
   writingMode,
   verticalUpright,
+  symbolPairing,
+  mangaEffects,
   onRemoveFromCompare,
   onClearCompare,
   onBackToAll,
@@ -144,50 +161,80 @@ export const CompareView: React.FC<CompareViewProps> = ({
 
               <div className="pt-4 flex-1">
                 {writingMode === 'vertical' ? (
-                  <div className="h-[320px] overflow-x-auto studio-scroll flex justify-end">
-                    <div
-                      style={{
-                        fontFamily: activeVariant.cssFamily,
-                        fontWeight:
-                          family.source === 'builtin'
-                            ? activeVariant.weight
-                            : undefined,
-                        fontStyle:
-                          family.source === 'builtin' && activeVariant.isItalic
-                            ? 'italic'
-                            : undefined,
-                        fontSize: `${fontSize}px`,
-                        lineHeight,
-                        letterSpacing: `${letterSpacing}em`,
-                      }}
-                      className={`h-full text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap ${
-                        verticalUpright
-                          ? 'writing-vertical-upright'
-                          : 'writing-vertical'
-                      }`}
+                  <div
+                    style={{ height: `${previewHeight}px` }}
+                    className="overflow-x-auto studio-scroll flex justify-end"
+                  >
+                    <BubbleWrapper
+                      bubbleStyle={mangaEffects?.bubbleStyle ?? 'none'}
+                      writingMode={writingMode}
                     >
-                      {effectiveText}
-                    </div>
+                      <SpecimenTextRenderer
+                        text={effectiveText}
+                        bodyStyle={{
+                          fontFamily: activeVariant.cssFamily,
+                          fontWeight:
+                            family.source === 'builtin'
+                              ? activeVariant.weight
+                              : undefined,
+                          fontStyle:
+                            family.source === 'builtin' &&
+                            activeVariant.isItalic
+                              ? 'italic'
+                              : undefined,
+                          fontSize: `${fontSize}px`,
+                          lineHeight,
+                          letterSpacing: `${letterSpacing}em`,
+                        }}
+                        writingMode={writingMode}
+                        verticalUpright={verticalUpright}
+                        symbolPairing={symbolPairing}
+                        mangaEffects={mangaEffects}
+                        className={`h-full whitespace-pre-wrap ${
+                          mangaEffects?.bubbleStyle === 'monologue'
+                            ? 'text-zinc-50'
+                            : 'text-zinc-900 dark:text-zinc-100'
+                        }`}
+                      />
+                    </BubbleWrapper>
                   </div>
                 ) : (
                   <div
-                    style={{
-                      fontFamily: activeVariant.cssFamily,
-                      fontWeight:
-                        family.source === 'builtin'
-                          ? activeVariant.weight
-                          : undefined,
-                      fontStyle:
-                        family.source === 'builtin' && activeVariant.isItalic
-                          ? 'italic'
-                          : undefined,
-                      fontSize: `${fontSize}px`,
-                      lineHeight,
-                      letterSpacing: `${letterSpacing}em`,
-                    }}
-                    className="min-h-[180px] text-zinc-900 dark:text-zinc-100 break-words whitespace-pre-wrap"
+                    style={{ minHeight: `${Math.min(previewHeight, 260)}px` }}
+                    className="overflow-y-auto studio-scroll"
                   >
-                    {effectiveText}
+                    <BubbleWrapper
+                      bubbleStyle={mangaEffects?.bubbleStyle ?? 'none'}
+                      writingMode={writingMode}
+                    >
+                      <SpecimenTextRenderer
+                        text={effectiveText}
+                        bodyStyle={{
+                          fontFamily: activeVariant.cssFamily,
+                          fontWeight:
+                            family.source === 'builtin'
+                              ? activeVariant.weight
+                              : undefined,
+                          fontStyle:
+                            family.source === 'builtin' &&
+                            activeVariant.isItalic
+                              ? 'italic'
+                              : undefined,
+                          fontSize: `${fontSize}px`,
+                          lineHeight,
+                          letterSpacing: `${letterSpacing}em`,
+                        }}
+                        writingMode={writingMode}
+                        verticalUpright={verticalUpright}
+                        symbolPairing={symbolPairing}
+                        mangaEffects={mangaEffects}
+                        className={`w-full break-words whitespace-pre-wrap ${
+                          mangaEffects?.bubbleStyle === 'monologue'
+                            ? 'text-zinc-50'
+                            : 'text-zinc-900 dark:text-zinc-100'
+                        }`}
+                      />
+                    </BubbleWrapper>
                   </div>
                 )}
               </div>
