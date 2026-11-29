@@ -11,6 +11,7 @@ import {
   FolderOpen,
   LayoutGrid,
   List,
+  Maximize2,
   Menu,
   Plus,
   Rows2,
@@ -61,6 +62,7 @@ const PRESET_TEXTS = {
 const STORAGE_FAVORITES = 'typefolio_favorites_v1';
 const STORAGE_THEME = 'typefolio_theme_v1';
 const STORAGE_WRITING_MODE = 'typefolio_writing_mode_v1';
+const STORAGE_CARD_SIZE = 'typefolio_card_size_v1';
 
 export default function App() {
   // Font State
@@ -82,9 +84,33 @@ export default function App() {
 
   // Preview Controls
   const [previewText, setPreviewText] = useState<string>(PRESET_TEXTS.prose);
-  const [fontSize, setFontSize] = useState<number>(30);
+  const [fontSize, setFontSize] = useState<number>(36);
   const [lineHeight, setLineHeight] = useState<number>(1.6);
   const [letterSpacing, setLetterSpacing] = useState<number>(0.02);
+  const [cardWidth, setCardWidth] = useState<number>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_CARD_SIZE) || '{}');
+      return typeof saved.width === 'number' ? saved.width : 210;
+    } catch {
+      return 210;
+    }
+  });
+  const [cardHeight, setCardHeight] = useState<number>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_CARD_SIZE) || '{}');
+      return typeof saved.height === 'number' ? saved.height : 420;
+    } catch {
+      return 420;
+    }
+  });
+  const [cardFixedWidth, setCardFixedWidth] = useState<boolean>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_CARD_SIZE) || '{}');
+      return Boolean(saved.fixed);
+    } catch {
+      return false;
+    }
+  });
   const [writingMode, setWritingMode] = useState<WritingMode>(() => {
     const saved = localStorage.getItem(STORAGE_WRITING_MODE);
     return saved === 'horizontal' || saved === 'vertical' ? saved : 'vertical';
@@ -150,6 +176,17 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_WRITING_MODE, writingMode);
   }, [writingMode]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      STORAGE_CARD_SIZE,
+      JSON.stringify({
+        width: cardWidth,
+        height: cardHeight,
+        fixed: cardFixedWidth,
+      })
+    );
+  }, [cardWidth, cardHeight, cardFixedWidth]);
 
   // Ensure folder input gets webkitdirectory attribute cleanly
   useEffect(() => {
@@ -787,30 +824,37 @@ export default function App() {
                     </span>
                   </div>
 
-                  {/* Line-height & Letter-spacing Popover */}
+                  {/* Card Size & Spacing Popover */}
                   <div className="relative">
                     <button
                       type="button"
                       onClick={() => setShowSpacingPopover((v) => !v)}
-                      title="调整行高与字距"
-                      className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
+                      title="自定义卡片宽高、行高与字距"
+                      className={`flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] transition-colors whitespace-nowrap cursor-pointer ${
                         showSpacingPopover
                           ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
-                          : 'border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                          : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100'
                       }`}
                     >
-                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      <Maximize2 className="w-3 h-3" />
+                      <span className="font-mono tabular-nums">
+                        {cardWidth}×{cardHeight}
+                      </span>
+                      <SlidersHorizontal className="w-3 h-3 opacity-70" />
                     </button>
 
                     {showSpacingPopover && (
-                      <div className="absolute right-0 mt-2 w-60 p-3.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-lg z-30 space-y-3 text-xs">
+                      <div className="absolute right-0 mt-2 w-72 p-4 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-xl z-30 space-y-3.5 text-xs">
                         <div className="flex items-center justify-between">
-                          <span className="font-medium text-zinc-700 dark:text-zinc-200">
-                            排版微调
+                          <span className="font-semibold text-zinc-800 dark:text-zinc-100">
+                            预览框尺寸与排版
                           </span>
                           <button
                             type="button"
                             onClick={() => {
+                              setCardWidth(210);
+                              setCardHeight(420);
+                              setCardFixedWidth(false);
                               setLineHeight(1.6);
                               setLetterSpacing(0.02);
                             }}
@@ -820,44 +864,126 @@ export default function App() {
                           </button>
                         </div>
 
+                        {/* Quick Aspect Ratio Presets */}
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[
+                            { label: '修长竖版', w: 210, h: 420 },
+                            { label: '均衡方卡', w: 270, h: 280 },
+                            { label: '宽幅横版', w: 380, h: 220 },
+                          ].map((preset) => {
+                            const active =
+                              cardWidth === preset.w && cardHeight === preset.h;
+                            return (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                  setCardWidth(preset.w);
+                                  setCardHeight(preset.h);
+                                }}
+                                className={`py-1.5 px-2 rounded-md text-[11px] border transition-colors cursor-pointer whitespace-nowrap ${
+                                  active
+                                    ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 font-medium'
+                                    : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
                         <div className="space-y-1.5">
-                          <div className="flex justify-between text-[11px] text-zinc-500">
-                            <span>行高 (Line Height)</span>
-                            <span className="font-mono tabular-nums">
-                              {lineHeight.toFixed(2)}
+                          <div className="flex justify-between items-center text-[11px] text-zinc-500">
+                            <span>卡片宽度</span>
+                            <span className="font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
+                              {cardWidth} px
                             </span>
                           </div>
                           <input
                             type="range"
-                            min={1.1}
-                            max={2.4}
-                            step={0.05}
-                            value={lineHeight}
+                            min={160}
+                            max={520}
+                            step={10}
+                            value={cardWidth}
                             onChange={(e) =>
-                              setLineHeight(Number(e.target.value))
+                              setCardWidth(Number(e.target.value))
+                            }
+                            className="studio-slider w-full bg-zinc-200 dark:bg-zinc-700"
+                          />
+                          <label className="flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400 cursor-pointer pt-0.5">
+                            <input
+                              type="checkbox"
+                              checked={cardFixedWidth}
+                              onChange={(e) =>
+                                setCardFixedWidth(e.target.checked)
+                              }
+                              className="rounded border-zinc-300 accent-zinc-900 dark:accent-zinc-100"
+                            />
+                            <span>锁定精确宽度（不随窗口拉伸）</span>
+                          </label>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-[11px] text-zinc-500">
+                            <span>预览区高度</span>
+                            <span className="font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
+                              {cardHeight} px
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={180}
+                            max={680}
+                            step={10}
+                            value={cardHeight}
+                            onChange={(e) =>
+                              setCardHeight(Number(e.target.value))
                             }
                             className="studio-slider w-full bg-zinc-200 dark:bg-zinc-700"
                           />
                         </div>
 
-                        <div className="space-y-1.5">
-                          <div className="flex justify-between text-[11px] text-zinc-500">
-                            <span>字距 (Letter Spacing)</span>
-                            <span className="font-mono tabular-nums">
-                              {letterSpacing.toFixed(2)}em
-                            </span>
+                        <div className="border-t border-zinc-100 dark:border-zinc-800 pt-2.5 space-y-2.5">
+                          <div className="space-y-1.5">
+                            <div className="flex justify-between text-[11px] text-zinc-500">
+                              <span>行高 (Line Height)</span>
+                              <span className="font-mono tabular-nums">
+                                {lineHeight.toFixed(2)}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={1.1}
+                              max={2.4}
+                              step={0.05}
+                              value={lineHeight}
+                              onChange={(e) =>
+                                setLineHeight(Number(e.target.value))
+                              }
+                              className="studio-slider w-full bg-zinc-200 dark:bg-zinc-700"
+                            />
                           </div>
-                          <input
-                            type="range"
-                            min={-0.05}
-                            max={0.25}
-                            step={0.01}
-                            value={letterSpacing}
-                            onChange={(e) =>
-                              setLetterSpacing(Number(e.target.value))
-                            }
-                            className="studio-slider w-full bg-zinc-200 dark:bg-zinc-700"
-                          />
+
+                          <div className="space-y-1.5">
+                            <div className="flex justify-between text-[11px] text-zinc-500">
+                              <span>字距 (Letter Spacing)</span>
+                              <span className="font-mono tabular-nums">
+                                {letterSpacing.toFixed(2)}em
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={-0.05}
+                              max={0.25}
+                              step={0.01}
+                              value={letterSpacing}
+                              onChange={(e) =>
+                                setLetterSpacing(Number(e.target.value))
+                              }
+                              className="studio-slider w-full bg-zinc-200 dark:bg-zinc-700"
+                            />
+                          </div>
                         </div>
                       </div>
                     )}
@@ -1030,6 +1156,7 @@ export default function App() {
                   fontSize={fontSize}
                   lineHeight={lineHeight}
                   letterSpacing={letterSpacing}
+                  previewHeight={cardHeight}
                   writingMode={writingMode}
                   verticalUpright={verticalUpright}
                   viewMode="list"
@@ -1046,11 +1173,12 @@ export default function App() {
             </div>
           ) : (
             <div
-              className={`grid gap-4 ${
-                activeInspectorFamily
-                  ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3'
-                  : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
-              }`}
+              style={{
+                gridTemplateColumns: cardFixedWidth
+                  ? `repeat(auto-fill, minmax(min(100%, ${cardWidth}px), ${cardWidth}px))`
+                  : `repeat(auto-fill, minmax(min(100%, ${cardWidth}px), 1fr))`,
+              }}
+              className="grid gap-3.5"
             >
               {filteredFonts.map((family) => (
                 <FontCard
@@ -1060,6 +1188,7 @@ export default function App() {
                   fontSize={fontSize}
                   lineHeight={lineHeight}
                   letterSpacing={letterSpacing}
+                  previewHeight={cardHeight}
                   writingMode={writingMode}
                   verticalUpright={verticalUpright}
                   viewMode="grid"

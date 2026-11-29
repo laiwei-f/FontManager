@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, GitCompare, Star, Trash2 } from 'lucide-react';
 import type {
   FontFamilyItem,
@@ -17,6 +17,7 @@ interface FontCardProps {
   fontSize: number;
   lineHeight: number;
   letterSpacing: number;
+  previewHeight: number;
   writingMode: WritingMode;
   verticalUpright: boolean;
   viewMode: ViewMode;
@@ -36,6 +37,7 @@ export const FontCard: React.FC<FontCardProps> = ({
   fontSize,
   lineHeight,
   letterSpacing,
+  previewHeight,
   writingMode,
   verticalUpright,
   viewMode,
@@ -48,6 +50,8 @@ export const FontCard: React.FC<FontCardProps> = ({
   onToggleCompare,
   onRemoveLocal,
 }) => {
+  const specimenBoxRef = useRef<HTMLDivElement | null>(null);
+  const [isOverflowing, setIsOverflowing] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState<string>(
     () =>
       (
@@ -91,6 +95,33 @@ export const FontCard: React.FC<FontCardProps> = ({
     lineHeight,
     letterSpacing: `${letterSpacing}em`,
   };
+
+  useEffect(() => {
+    const el = specimenBoxRef.current;
+    if (!el) return;
+
+    const checkOverflow = () => {
+      if (writingMode === 'vertical') {
+        setIsOverflowing(el.scrollWidth > el.clientWidth + 4);
+      } else {
+        setIsOverflowing(el.scrollHeight > el.clientHeight + 4);
+      }
+    };
+
+    checkOverflow();
+    const ro = new ResizeObserver(checkOverflow);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [
+    writingMode,
+    previewHeight,
+    fontSize,
+    lineHeight,
+    letterSpacing,
+    effectiveText,
+    activeVariant.id,
+    viewMode,
+  ]);
 
   if (viewMode === 'list') {
     return (
@@ -192,7 +223,19 @@ export const FontCard: React.FC<FontCardProps> = ({
 
         {/* Specimen Body */}
         {writingMode === 'vertical' ? (
-          <div className="w-full h-[220px] overflow-x-auto overflow-y-hidden studio-scroll flex justify-end pt-1">
+          <div
+            ref={specimenBoxRef}
+            style={{
+              height: `${Math.min(previewHeight, 360)}px`,
+              maskImage: isOverflowing
+                ? 'linear-gradient(to right, transparent 0%, #000 14%, #000 100%)'
+                : undefined,
+              WebkitMaskImage: isOverflowing
+                ? 'linear-gradient(to right, transparent 0%, #000 14%, #000 100%)'
+                : undefined,
+            }}
+            className="w-full overflow-x-auto overflow-y-hidden studio-scroll flex justify-end pt-1"
+          >
             <div
               style={specimenStyle}
               className={`h-full text-zinc-900 dark:text-zinc-100 select-text ${
@@ -204,30 +247,38 @@ export const FontCard: React.FC<FontCardProps> = ({
           </div>
         ) : (
           <div
-            style={specimenStyle}
-            className="w-full overflow-hidden text-zinc-900 dark:text-zinc-100 break-words line-clamp-3 py-1"
+            ref={specimenBoxRef}
+            style={{
+              maxHeight: `${previewHeight}px`,
+            }}
+            className="w-full overflow-y-auto studio-scroll py-1"
           >
-            {effectiveText}
+            <div
+              style={specimenStyle}
+              className="w-full text-zinc-900 dark:text-zinc-100 break-words whitespace-pre-wrap"
+            >
+              {effectiveText}
+            </div>
           </div>
         )}
       </article>
     );
   }
 
-  // Grid Card View (Matches the screenshot's serene vertical/horizontal card proportions)
+  // Grid Card View (Tall portrait proportions with customizable width & height)
   return (
     <article
       onClick={() => onSelect(family, activeVariant)}
-      className={`group flex flex-col justify-between p-5 rounded-xl bg-white dark:bg-zinc-900 border transition-colors cursor-pointer ${
+      className={`group flex flex-col justify-between px-4 py-3.5 rounded-xl bg-white dark:bg-zinc-900 border transition-colors cursor-pointer ${
         isSelected
           ? 'border-zinc-900 dark:border-zinc-100'
           : 'border-zinc-200/90 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
       }`}
     >
       {/* Card Header */}
-      <div className="flex items-start justify-between gap-2 pb-3 border-b border-zinc-100 dark:border-zinc-800/80">
+      <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-zinc-100 dark:border-zinc-800/80">
         <div className="min-w-0">
-          <h3 className="text-[14px] font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+          <h3 className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100 truncate">
             {family.displayName}
           </h3>
           <p className="text-[11px] text-zinc-400 dark:text-zinc-500 truncate mt-0.5">
@@ -253,9 +304,21 @@ export const FontCard: React.FC<FontCardProps> = ({
       </div>
 
       {/* Live Font Specimen Area */}
-      <div className="py-4 flex-1 flex flex-col justify-center">
+      <div className="py-3.5 flex-1 flex flex-col">
         {writingMode === 'vertical' ? (
-          <div className="relative w-full h-[272px] overflow-x-auto overflow-y-hidden studio-scroll flex justify-end">
+          <div
+            ref={specimenBoxRef}
+            style={{
+              height: `${previewHeight}px`,
+              maskImage: isOverflowing
+                ? 'linear-gradient(to right, transparent 0%, #000 16%, #000 100%)'
+                : undefined,
+              WebkitMaskImage: isOverflowing
+                ? 'linear-gradient(to right, transparent 0%, #000 16%, #000 100%)'
+                : undefined,
+            }}
+            className="relative w-full overflow-x-auto overflow-y-hidden studio-scroll flex justify-end"
+          >
             <div
               style={specimenStyle}
               className={`h-full text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap ${
@@ -266,7 +329,19 @@ export const FontCard: React.FC<FontCardProps> = ({
             </div>
           </div>
         ) : (
-          <div className="w-full min-h-[156px] max-h-[216px] overflow-hidden flex items-start">
+          <div
+            ref={specimenBoxRef}
+            style={{
+              height: `${previewHeight}px`,
+              maskImage: isOverflowing
+                ? 'linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)'
+                : undefined,
+              WebkitMaskImage: isOverflowing
+                ? 'linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)'
+                : undefined,
+            }}
+            className="w-full overflow-y-auto studio-scroll flex items-start"
+          >
             <div
               style={specimenStyle}
               className="w-full text-zinc-900 dark:text-zinc-100 break-words whitespace-pre-wrap"
@@ -279,7 +354,7 @@ export const FontCard: React.FC<FontCardProps> = ({
 
       {/* Card Footer */}
       <div
-        className="pt-3 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between gap-2 text-xs"
+        className="pt-2.5 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between gap-2 text-xs"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2 min-w-0">
