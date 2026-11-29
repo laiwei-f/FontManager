@@ -1,0 +1,46 @@
+name: 云端编译 Tauri 轻量版 (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build-tauri-windows:
+    name: 编译 Tauri Windows 轻量版 (.exe)
+    runs-on: windows-latest
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node.js 环境
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 配置 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 安装前端依赖与 Tauri CLI
+        run: |
+          npm install --legacy-peer-deps
+          npm install --save-dev @tauri-apps/cli@^2 --legacy-peer-deps
+
+      - name: 编译 Tauri Windows 应用
+        run: npx tauri build
+
+      - name: 上传 Tauri EXE 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: TypeFolio-Tauri-Windows
+          path: |
+            src-tauri/target/release/typefolio.exe
+            src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 30
