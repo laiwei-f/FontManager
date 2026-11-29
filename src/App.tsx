@@ -1,0 +1,1119 @@
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  CheckCircle2,
+  Columns2,
+  FolderOpen,
+  LayoutGrid,
+  List,
+  Menu,
+  Plus,
+  Rows2,
+  Search,
+  SlidersHorizontal,
+  SunMoon,
+  Upload,
+  X,
+} from 'lucide-react';
+import { CompareView } from './components/CompareView';
+import { FontCard } from './components/FontCard';
+import { InspectorPanel } from './components/InspectorPanel';
+import { Sidebar } from './components/Sidebar';
+import type {
+  CollectionFilter,
+  FeatureFilter,
+  FontFamilyItem,
+  FontStyleCategory,
+  FontStyleVariant,
+  ImportSummary,
+  ScriptScope,
+  SortOption,
+  ViewMode,
+  WritingMode,
+} from './types/font';
+import {
+  createBuiltinStarterFonts,
+  extractFilesFromDataTransfer,
+  extractFilesFromFileList,
+  getMissingCharsForVariant,
+  groupVariantsIntoFamilies,
+  isSupportedFontFile,
+  loadLocalFontFile,
+  type ExtractedFile,
+} from './utils/fontLoader';
+
+const PRESET_TEXTS = {
+  prose:
+    '傍晚的臺北，騎樓下掛著燈籠，轉角的麵攤飄來陣陣香氣。老闆端上熱騰騰的餛飩麵，笑著說：「趁熱吃，湯頭剛熬好。」',
+  poetry:
+    '山中何事？松花釀酒，春水煎茶。清風徐來，水波不興，舉酒屬客，誦明月之詩。',
+  latin:
+    'Typography is the craft of endowing human language with a durable visual form. Pack my box with five dozen liquor jugs.',
+  numbers:
+    '2026年11月29日 · 04:32:18 · ¥1,280.50 · № 01–99 · 「字與字之間的留白」',
+};
+
+const STORAGE_FAVORITES = 'typefolio_favorites_v1';
+const STORAGE_THEME = 'typefolio_theme_v1';
+const STORAGE_WRITING_MODE = 'typefolio_writing_mode_v1';
+
+export default function App() {
+  // Font State
+  const [builtinFonts, setBuiltinFonts] = useState<FontFamilyItem[]>(() =>
+    createBuiltinStarterFonts()
+  );
+  const [localFonts, setLocalFonts] = useState<FontFamilyItem[]>([]);
+
+  // Selection & Collections
+  const [collection, setCollection] = useState<CollectionFilter>('all');
+  const [scriptScope, setScriptScope] = useState<ScriptScope>('all');
+  const [selectedCategory, setSelectedCategory] = useState<
+    FontStyleCategory | 'all'
+  >('all');
+  const [activeFeatures, setActiveFeatures] = useState<FeatureFilter[]>([]);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sortBy, setSortBy] = useState<SortOption>('name-asc');
+  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+
+  // Preview Controls
+  const [previewText, setPreviewText] = useState<string>(PRESET_TEXTS.prose);
+  const [fontSize, setFontSize] = useState<number>(30);
+  const [lineHeight, setLineHeight] = useState<number>(1.6);
+  const [letterSpacing, setLetterSpacing] = useState<number>(0.02);
+  const [writingMode, setWritingMode] = useState<WritingMode>(() => {
+    const saved = localStorage.getItem(STORAGE_WRITING_MODE);
+    return saved === 'horizontal' || saved === 'vertical' ? saved : 'vertical';
+  });
+  const [verticalUpright, setVerticalUpright] = useState<boolean>(false);
+  const [showMissingCheck, setShowMissingCheck] = useState<boolean>(false);
+  const [onlyCompleteSupport, setOnlyCompleteSupport] =
+    useState<boolean>(false);
+  const [showSpacingPopover, setShowSpacingPopover] = useState<boolean>(false);
+
+  // Dark Mode
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    return localStorage.getItem(STORAGE_THEME) === 'dark';
+  });
+
+  // Favorites, Recent, Compare, Inspector
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_FAVORITES);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [inspectorTarget, setInspectorTarget] = useState<{
+    familyId: string;
+    variantId?: string;
+  } | null>(() => {
+    // Open first starter font by default on desktop so layout matches studio view
+    return { familyId: 'builtin_noto_serif' };
+  });
+
+  // Mobile sidebar
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
+
+  // Drag & Drop + Import Status
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [isImporting, setIsImporting] = useState<boolean>(false);
+  const [importNotice, setImportNotice] = useState<ImportSummary | null>(null);
+  const dragDepthRef = useRef<number>(0);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Sync dark mode class on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) {
+      root.classList.add('dark');
+      localStorage.setItem(STORAGE_THEME, 'dark');
+    } else {
+      root.classList.remove('dark');
+      localStorage.setItem(STORAGE_THEME, 'light');
+    }
+  }, [darkMode]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_FAVORITES, JSON.stringify(favorites));
+  }, [favorites]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_WRITING_MODE, writingMode);
+  }, [writingMode]);
+
+  // Ensure folder input gets webkitdirectory attribute cleanly
+  useEffect(() => {
+    if (folderInputRef.current) {
+      folderInputRef.current.setAttribute('webkitdirectory', '');
+      folderInputRef.current.setAttribute('directory', '');
+    }
+  }, []);
+
+  const allFonts = useMemo(
+    () => [...localFonts, ...builtinFonts],
+    [localFonts, builtinFonts]
+  );
+
+  // Process imported extracted files
+  const processImportedFiles = useCallback(
+    async (extractedList: ExtractedFile[]) => {
+      if (extractedList.length === 0) return;
+
+      const fontFiles = extractedList.filter((item) =>
+        isSupportedFontFile(item.file.name)
+      );
+      const skippedCount = extractedList.length - fontFiles.length;
+
+      if (fontFiles.length === 0) {
+        setImportNotice({
+          addedCount: 0,
+          skippedCount,
+          failedCount: 0,
+        });
+        return;
+      }
+
+      setIsImporting(true);
+
+      const loadedVariants: FontStyleVariant[] = [];
+      let failedCount = 0;
+
+      for (let i = 0; i < fontFiles.length; i++) {
+        try {
+          const variant = await loadLocalFontFile(fontFiles[i], i);
+          loadedVariants.push(variant);
+        } catch {
+          failedCount++;
+        }
+      }
+
+      if (loadedVariants.length > 0) {
+        const newFamilies = groupVariantsIntoFamilies(loadedVariants, 'local');
+
+        setLocalFonts((prev) => {
+          // Merge variants with same displayName if already imported locally
+          const next = [...prev];
+          for (const incoming of newFamilies) {
+            const existingIdx = next.findIndex(
+              (f) =>
+                f.displayName.toLowerCase() ===
+                  incoming.displayName.toLowerCase() &&
+                f.englishName.toLowerCase() ===
+                  incoming.englishName.toLowerCase()
+            );
+            if (existingIdx >= 0) {
+              const mergedVariants = [
+                ...next[existingIdx].variants,
+                ...incoming.variants,
+              ].sort((a, b) => a.weight - b.weight);
+              next[existingIdx] = {
+                ...next[existingIdx],
+                variants: mergedVariants,
+                importedAt: incoming.importedAt,
+                isVariable:
+                  next[existingIdx].isVariable || incoming.isVariable,
+              };
+            } else {
+              next.unshift(incoming);
+            }
+          }
+          return next;
+        });
+
+        setInspectorTarget({
+          familyId: newFamilies[0].id,
+          variantId: newFamilies[0].variants[0].id,
+        });
+      }
+
+      setIsImporting(false);
+      setImportNotice({
+        addedCount: loadedVariants.length,
+        skippedCount,
+        failedCount,
+      });
+    },
+    []
+  );
+
+  // Global window drag & drop handlers
+  useEffect(() => {
+    const handleDragEnter = (e: DragEvent) => {
+      e.preventDefault();
+      if (e.dataTransfer?.types?.includes('Files')) {
+        dragDepthRef.current += 1;
+        setIsDragging(true);
+      }
+    };
+
+    const handleDragOver = (e: DragEvent) => {
+      e.preventDefault();
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = 'copy';
+      }
+    };
+
+    const handleDragLeave = (e: DragEvent) => {
+      e.preventDefault();
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) {
+        setIsDragging(false);
+      }
+    };
+
+    const handleDrop = async (e: DragEvent) => {
+      e.preventDefault();
+      dragDepthRef.current = 0;
+      setIsDragging(false);
+
+      if (!e.dataTransfer) return;
+      const files = await extractFilesFromDataTransfer(e.dataTransfer);
+      await processImportedFiles(files);
+    };
+
+    window.addEventListener('dragenter', handleDragEnter);
+    window.addEventListener('dragover', handleDragOver);
+    window.addEventListener('dragleave', handleDragLeave);
+    window.addEventListener('drop', handleDrop);
+
+    return () => {
+      window.removeEventListener('dragenter', handleDragEnter);
+      window.removeEventListener('dragover', handleDragOver);
+      window.removeEventListener('dragleave', handleDragLeave);
+      window.removeEventListener('drop', handleDrop);
+    };
+  }, [processImportedFiles]);
+
+  // Dismiss import banner automatically after 5 seconds
+  useEffect(() => {
+    if (!importNotice) return;
+    const timer = window.setTimeout(() => setImportNotice(null), 5500);
+    return () => window.clearTimeout(timer);
+  }, [importNotice]);
+
+  // Counts for Sidebar
+  const counts = useMemo(() => {
+    const categories: Record<FontStyleCategory, number> = {
+      heiti: 0,
+      songti: 0,
+      kaiti: 0,
+      fangsong: 0,
+      yuanti: 0,
+      calligraphy: 0,
+      display: 0,
+      serif: 0,
+      sans: 0,
+      mono: 0,
+      other: 0,
+    };
+
+    const features: Record<FeatureFilter, number> = {
+      variable: 0,
+      'multi-style': 0,
+      monospace: 0,
+    };
+
+    for (const f of allFonts) {
+      categories[f.category] = (categories[f.category] || 0) + 1;
+      if (f.isVariable) features.variable++;
+      if (f.variants.length > 1) features['multi-style']++;
+      if (f.isMonospace) features.monospace++;
+    }
+
+    return {
+      all: allFonts.length,
+      local: localFonts.length,
+      favorites: favorites.filter((id) => allFonts.some((f) => f.id === id))
+        .length,
+      recent: recentIds.filter((id) => allFonts.some((f) => f.id === id))
+        .length,
+      compare: compareIds.filter((id) => allFonts.some((f) => f.id === id))
+        .length,
+      categories,
+      features,
+    };
+  }, [allFonts, localFonts, favorites, recentIds, compareIds]);
+
+  // Filtered & Sorted Fonts
+  const filteredFonts = useMemo(() => {
+    let list = [...allFonts];
+
+    // 1. Collection
+    if (collection === 'local') {
+      list = list.filter((f) => f.source === 'local');
+    } else if (collection === 'favorites') {
+      list = list.filter((f) => favorites.includes(f.id));
+    } else if (collection === 'recent') {
+      list = recentIds
+        .map((id) => list.find((f) => f.id === id))
+        .filter((f): f is FontFamilyItem => Boolean(f));
+    } else if (collection === 'compare') {
+      list = list.filter((f) => compareIds.includes(f.id));
+    }
+
+    // 2. Script Scope
+    if (scriptScope === 'cjk') {
+      list = list.filter((f) => f.supportsCJK);
+    } else if (scriptScope === 'latin') {
+      list = list.filter((f) => f.supportsLatin);
+    } else if (scriptScope === 'numbers') {
+      list = list.filter((f) => {
+        const primary = f.variants[0];
+        if (!primary?.opentypeFont) return true;
+        return getMissingCharsForVariant(primary, '0123456789').length === 0;
+      });
+    }
+
+    // 3. Category
+    if (selectedCategory !== 'all') {
+      list = list.filter((f) => f.category === selectedCategory);
+    }
+
+    // 4. Features
+    if (activeFeatures.includes('variable')) {
+      list = list.filter((f) => f.isVariable);
+    }
+    if (activeFeatures.includes('multi-style')) {
+      list = list.filter((f) => f.variants.length > 1);
+    }
+    if (activeFeatures.includes('monospace')) {
+      list = list.filter((f) => f.isMonospace);
+    }
+
+    // 5. Missing glyph filter
+    if (onlyCompleteSupport) {
+      list = list.filter((f) => {
+        const primary = f.variants[0];
+        if (!primary?.opentypeFont) return true;
+        return getMissingCharsForVariant(primary, previewText).length === 0;
+      });
+    }
+
+    // 6. Search Query
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (f) =>
+          f.displayName.toLowerCase().includes(q) ||
+          f.englishName.toLowerCase().includes(q) ||
+          f.variants.some(
+            (v) =>
+              v.fileName.toLowerCase().includes(q) ||
+              v.metadata.designer.toLowerCase().includes(q)
+          )
+      );
+    }
+
+    // 7. Sort
+    if (collection !== 'recent') {
+      list.sort((a, b) => {
+        if (sortBy === 'name-asc') {
+          return a.displayName.localeCompare(b.displayName, 'zh-CN');
+        }
+        if (sortBy === 'name-desc') {
+          return b.displayName.localeCompare(a.displayName, 'zh-CN');
+        }
+        if (sortBy === 'styles-desc') {
+          return b.variants.length - a.variants.length;
+        }
+        if (sortBy === 'recent') {
+          return b.importedAt - a.importedAt;
+        }
+        return 0;
+      });
+    }
+
+    return list;
+  }, [
+    allFonts,
+    collection,
+    favorites,
+    recentIds,
+    compareIds,
+    scriptScope,
+    selectedCategory,
+    activeFeatures,
+    onlyCompleteSupport,
+    previewText,
+    searchQuery,
+    sortBy,
+  ]);
+
+  const activeInspectorFamily = useMemo(() => {
+    if (!inspectorTarget) return null;
+    return allFonts.find((f) => f.id === inspectorTarget.familyId) || null;
+  }, [allFonts, inspectorTarget]);
+
+  const comparedFamilies = useMemo(
+    () => allFonts.filter((f) => compareIds.includes(f.id)),
+    [allFonts, compareIds]
+  );
+
+  // Handlers
+  const handleSelectFont = (
+    family: FontFamilyItem,
+    variant: FontStyleVariant
+  ) => {
+    setInspectorTarget({ familyId: family.id, variantId: variant.id });
+    setRecentIds((prev) => [
+      family.id,
+      ...prev.filter((id) => id !== family.id),
+    ].slice(0, 30));
+  };
+
+  const handleToggleFavorite = (familyId: string) => {
+    setFavorites((prev) =>
+      prev.includes(familyId)
+        ? prev.filter((id) => id !== familyId)
+        : [...prev, familyId]
+    );
+  };
+
+  const handleToggleCompare = (familyId: string) => {
+    setCompareIds((prev) =>
+      prev.includes(familyId)
+        ? prev.filter((id) => id !== familyId)
+        : [...prev, familyId]
+    );
+  };
+
+  const handleRemoveLocal = (familyId: string) => {
+    setLocalFonts((prev) => prev.filter((f) => f.id !== familyId));
+    setCompareIds((prev) => prev.filter((id) => id !== familyId));
+    setRecentIds((prev) => prev.filter((id) => id !== familyId));
+    if (inspectorTarget?.familyId === familyId) {
+      setInspectorTarget(null);
+    }
+  };
+
+  const handleToggleFeature = (feature: FeatureFilter) => {
+    setActiveFeatures((prev) =>
+      prev.includes(feature)
+        ? prev.filter((item) => item !== feature)
+        : [...prev, feature]
+    );
+  };
+
+  const handleResetFilters = () => {
+    setScriptScope('all');
+    setSelectedCategory('all');
+    setActiveFeatures([]);
+    setSearchQuery('');
+    setOnlyCompleteSupport(false);
+  };
+
+  const handleFileInputChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    if (e.target.files && e.target.files.length > 0) {
+      const files = extractFilesFromFileList(e.target.files);
+      await processImportedFiles(files);
+      e.target.value = '';
+    }
+  };
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex bg-[#F7F7F5] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100">
+      {/* Hidden File & Folder Inputs */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".ttf,.otf,.woff,.woff2,.ttc"
+        className="hidden"
+        onChange={handleFileInputChange}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={handleFileInputChange}
+      />
+
+      {/* Left Sidebar */}
+      <Sidebar
+        collection={collection}
+        onSelectCollection={setCollection}
+        scriptScope={scriptScope}
+        onSelectScriptScope={setScriptScope}
+        selectedCategory={selectedCategory}
+        onSelectCategory={setSelectedCategory}
+        activeFeatures={activeFeatures}
+        onToggleFeature={handleToggleFeature}
+        counts={counts}
+        onTriggerFileImport={() => fileInputRef.current?.click()}
+        onTriggerFolderImport={() => folderInputRef.current?.click()}
+        hasBuiltinFonts={builtinFonts.length > 0}
+        onClearBuiltinFonts={() => setBuiltinFonts([])}
+        onRestoreBuiltinFonts={() =>
+          setBuiltinFonts(createBuiltinStarterFonts())
+        }
+        onResetAllFilters={handleResetFilters}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+      />
+
+      {/* Center Main Workspace */}
+      <main className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+        {/* Top Studio Control Bar */}
+        <header className="shrink-0 bg-[#F7F7F5] dark:bg-zinc-950 border-b border-zinc-200/80 dark:border-zinc-800 px-4 sm:px-6 py-3.5">
+          <div className="flex flex-col xl:flex-row xl:items-stretch gap-3.5">
+            {/* Left Column: Search + View/Sort Controls */}
+            <div className="flex flex-col justify-between gap-2.5 xl:w-[300px] shrink-0">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(true)}
+                  aria-label="打开侧边栏"
+                  className="lg:hidden p-2 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300"
+                >
+                  <Menu className="w-4 h-4" />
+                </button>
+
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="搜索字体名称、家族或文件名"
+                    className="w-full pl-9 pr-8 py-2 text-xs rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="清空搜索"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 bg-white dark:bg-zinc-900 p-0.5 rounded-lg border border-zinc-200/90 dark:border-zinc-800">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('grid')}
+                    title="网格视图"
+                    className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                      viewMode === 'grid'
+                        ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                        : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('list')}
+                    title="列表视图"
+                    className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                      viewMode === 'list'
+                        ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                        : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    <List className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <select
+                  aria-label="排序方式"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortOption)}
+                  className="text-xs bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-lg px-2.5 py-1.5 text-zinc-600 dark:text-zinc-300 focus:outline-none cursor-pointer"
+                >
+                  <option value="name-asc">名称 A–Z</option>
+                  <option value="name-desc">名称 Z–A</option>
+                  <option value="styles-desc">样式数从多到少</option>
+                  <option value="recent">最近导入优先</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Right Column: Live Specimen Text Input + Direction & Size Controls */}
+            <div className="flex-1 bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 flex flex-col justify-between gap-2">
+              <div className="flex items-start gap-2">
+                <textarea
+                  rows={2}
+                  value={previewText}
+                  onChange={(e) => setPreviewText(e.target.value)}
+                  placeholder="输入任意预览文字，支持中文、西文、数字与标点..."
+                  className="w-full text-xs leading-relaxed bg-transparent text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 resize-none focus:outline-none"
+                />
+                {previewText !== PRESET_TEXTS.prose && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewText(PRESET_TEXTS.prose)}
+                    className="text-[11px] text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    重置文本
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-1.5 border-t border-zinc-100 dark:border-zinc-800/80 text-xs">
+                {/* Text Presets & Missing Glyph Check */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        ['prose', '散文'],
+                        ['poetry', '诗词'],
+                        ['latin', '英文'],
+                        ['numbers', '数字'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setPreviewText(PRESET_TEXTS[key])}
+                        className={`px-2 py-0.5 rounded text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                          previewText === PRESET_TEXTS[key]
+                            ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 font-medium'
+                            : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <span className="text-zinc-200 dark:text-zinc-700">|</span>
+
+                  <label className="flex items-center gap-1.5 text-[11px] text-zinc-600 dark:text-zinc-300 cursor-pointer select-none whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={showMissingCheck}
+                      onChange={(e) => {
+                        setShowMissingCheck(e.target.checked);
+                        if (!e.target.checked) setOnlyCompleteSupport(false);
+                      }}
+                      className="rounded border-zinc-300 accent-zinc-900 dark:accent-zinc-100"
+                    />
+                    <span>检测缺字</span>
+                  </label>
+
+                  {showMissingCheck && (
+                    <label className="flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400 cursor-pointer select-none whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        checked={onlyCompleteSupport}
+                        onChange={(e) =>
+                          setOnlyCompleteSupport(e.target.checked)
+                        }
+                        className="rounded border-zinc-300 accent-zinc-900 dark:accent-zinc-100"
+                      />
+                      <span>隐藏缺字字体</span>
+                    </label>
+                  )}
+                </div>
+
+                {/* Writing Mode (Horizontal/Vertical), Size Slider, Spacing, Theme */}
+                <div className="flex flex-wrap items-center gap-2.5 ml-auto">
+                  {/* Horizontal vs Vertical Segmented Switch */}
+                  <div className="flex items-center gap-0.5 bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setWritingMode('horizontal')}
+                      className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        writingMode === 'horizontal'
+                          ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      <Rows2 className="w-3.5 h-3.5" />
+                      <span>横排</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWritingMode('vertical')}
+                      className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        writingMode === 'vertical'
+                          ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      <Columns2 className="w-3.5 h-3.5" />
+                      <span>竖排</span>
+                    </button>
+                  </div>
+
+                  {writingMode === 'vertical' && (
+                    <button
+                      type="button"
+                      onClick={() => setVerticalUpright((v) => !v)}
+                      title="切换西文/数字在竖排时是否直立显示"
+                      className={`px-2 py-1 rounded-md text-[11px] border transition-colors whitespace-nowrap cursor-pointer ${
+                        verticalUpright
+                          ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                          : 'border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900'
+                      }`}
+                    >
+                      数字直立
+                    </button>
+                  )}
+
+                  {/* Font Size Slider */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-zinc-400 font-medium">
+                      Aa
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="预览字号"
+                      min={16}
+                      max={72}
+                      value={fontSize}
+                      onChange={(e) => setFontSize(Number(e.target.value))}
+                      className="studio-slider w-20 sm:w-24 bg-zinc-200 dark:bg-zinc-700"
+                    />
+                    <span className="text-[11px] font-mono tabular-nums text-zinc-600 dark:text-zinc-300 w-9 text-right">
+                      {fontSize} px
+                    </span>
+                  </div>
+
+                  {/* Line-height & Letter-spacing Popover */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowSpacingPopover((v) => !v)}
+                      title="调整行高与字距"
+                      className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
+                        showSpacingPopover
+                          ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                          : 'border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                    </button>
+
+                    {showSpacingPopover && (
+                      <div className="absolute right-0 mt-2 w-60 p-3.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 shadow-lg z-30 space-y-3 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium text-zinc-700 dark:text-zinc-200">
+                            排版微调
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLineHeight(1.6);
+                              setLetterSpacing(0.02);
+                            }}
+                            className="text-[11px] text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                          >
+                            恢复默认
+                          </button>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-[11px] text-zinc-500">
+                            <span>行高 (Line Height)</span>
+                            <span className="font-mono tabular-nums">
+                              {lineHeight.toFixed(2)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={1.1}
+                            max={2.4}
+                            step={0.05}
+                            value={lineHeight}
+                            onChange={(e) =>
+                              setLineHeight(Number(e.target.value))
+                            }
+                            className="studio-slider w-full bg-zinc-200 dark:bg-zinc-700"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-[11px] text-zinc-500">
+                            <span>字距 (Letter Spacing)</span>
+                            <span className="font-mono tabular-nums">
+                              {letterSpacing.toFixed(2)}em
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-0.05}
+                            max={0.25}
+                            step={0.01}
+                            value={letterSpacing}
+                            onChange={(e) =>
+                              setLetterSpacing(Number(e.target.value))
+                            }
+                            className="studio-slider w-full bg-zinc-200 dark:bg-zinc-700"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Theme Mode Toggle */}
+                  <button
+                    type="button"
+                    onClick={() => setDarkMode((v) => !v)}
+                    aria-label="切换明暗主题"
+                    title="切换明暗主题"
+                    className="p-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
+                  >
+                    <SunMoon className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {/* Main Scrollable Font Viewport */}
+        <div className="flex-1 overflow-y-auto studio-scroll px-4 sm:px-6 py-5">
+          {/* Import Status Banner */}
+          {importNotice && (
+            <div className="mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs">
+              <div className="flex items-center gap-2 text-zinc-700 dark:text-zinc-200">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>
+                  {importNotice.addedCount > 0 ? (
+                    <>
+                      已导入{' '}
+                      <strong className="font-mono tabular-nums">
+                        {importNotice.addedCount}
+                      </strong>{' '}
+                      个字体文件
+                      {importNotice.skippedCount > 0 &&
+                        `，忽略 ${importNotice.skippedCount} 个非字体文件`}
+                      {importNotice.failedCount > 0 &&
+                        `，${importNotice.failedCount} 个解析失败`}
+                    </>
+                  ) : (
+                    `未在所选内容中发现支持的字体文件（支持 TTF / OTF / WOFF / WOFF2）`
+                  )}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportNotice(null)}
+                aria-label="关闭提示"
+                className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Importing Loading Indicator */}
+          {isImporting && (
+            <div className="mb-4 px-4 py-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-300">
+              正在解析并加载本地字体文件...
+            </div>
+          )}
+
+          {/* Compact Drop Prompt Strip when no local fonts have been added yet */}
+          {localFonts.length === 0 && collection !== 'compare' && (
+            <div className="mb-5 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-white/60 dark:bg-zinc-900/40 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-300 shrink-0">
+                  <Upload className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    将字体文件或整个字体文件夹拖放到页面任意位置
+                  </div>
+                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    支持 TTF、OTF、WOFF、WOFF2，自动递归扫描子目录并按家族自动归组
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>选择文件</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => folderInputRef.current?.click()}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-white text-zinc-700 border border-zinc-200 hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>选择文件夹</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Compare View or Font Grid/List */}
+          {collection === 'compare' ? (
+            <CompareView
+              families={comparedFamilies}
+              previewText={previewText}
+              fontSize={fontSize}
+              lineHeight={lineHeight}
+              letterSpacing={letterSpacing}
+              writingMode={writingMode}
+              verticalUpright={verticalUpright}
+              onRemoveFromCompare={handleToggleCompare}
+              onClearCompare={() => setCompareIds([])}
+              onBackToAll={() => setCollection('all')}
+            />
+          ) : filteredFonts.length === 0 ? (
+            <div className="py-20 px-6 text-center flex flex-col items-center justify-center">
+              <div className="w-12 h-12 rounded-xl bg-zinc-200/70 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 mb-4">
+                <FolderOpen className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                {collection === 'local' && localFonts.length === 0
+                  ? '尚未导入本地字体'
+                  : '没有符合当前筛选条件的字体'}
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1.5 max-w-sm leading-relaxed">
+                {collection === 'local' && localFonts.length === 0
+                  ? '直接将磁盘上的字体文件或文件夹拖入窗口，或点击下方按钮导入。'
+                  : '可以尝试清空搜索关键字或重置左侧的风格、文字范围筛选。'}
+              </p>
+              <div className="mt-5 flex items-center gap-2.5">
+                {collection === 'local' && localFonts.length === 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-4 py-2 text-xs font-medium rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 cursor-pointer"
+                    >
+                      导入字体文件
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => folderInputRef.current?.click()}
+                      className="px-4 py-2 text-xs font-medium rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 cursor-pointer"
+                    >
+                      导入文件夹
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleResetFilters();
+                      setCollection('all');
+                    }}
+                    className="px-4 py-2 text-xs font-medium rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 cursor-pointer"
+                  >
+                    显示全部字体
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : viewMode === 'list' ? (
+            <div className="space-y-3.5">
+              {filteredFonts.map((family) => (
+                <FontCard
+                  key={family.id}
+                  family={family}
+                  previewText={previewText}
+                  fontSize={fontSize}
+                  lineHeight={lineHeight}
+                  letterSpacing={letterSpacing}
+                  writingMode={writingMode}
+                  verticalUpright={verticalUpright}
+                  viewMode="list"
+                  isSelected={activeInspectorFamily?.id === family.id}
+                  isFavorite={favorites.includes(family.id)}
+                  isCompared={compareIds.includes(family.id)}
+                  showMissingCheck={showMissingCheck}
+                  onSelect={handleSelectFont}
+                  onToggleFavorite={handleToggleFavorite}
+                  onToggleCompare={handleToggleCompare}
+                  onRemoveLocal={handleRemoveLocal}
+                />
+              ))}
+            </div>
+          ) : (
+            <div
+              className={`grid gap-4 ${
+                activeInspectorFamily
+                  ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3'
+                  : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+              }`}
+            >
+              {filteredFonts.map((family) => (
+                <FontCard
+                  key={family.id}
+                  family={family}
+                  previewText={previewText}
+                  fontSize={fontSize}
+                  lineHeight={lineHeight}
+                  letterSpacing={letterSpacing}
+                  writingMode={writingMode}
+                  verticalUpright={verticalUpright}
+                  viewMode="grid"
+                  isSelected={activeInspectorFamily?.id === family.id}
+                  isFavorite={favorites.includes(family.id)}
+                  isCompared={compareIds.includes(family.id)}
+                  showMissingCheck={showMissingCheck}
+                  onSelect={handleSelectFont}
+                  onToggleFavorite={handleToggleFavorite}
+                  onToggleCompare={handleToggleCompare}
+                  onRemoveLocal={handleRemoveLocal}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* Right Inspector Drawer */}
+      {activeInspectorFamily && (
+        <div className="fixed inset-0 z-30 md:static md:inset-auto flex justify-end bg-black/25 md:bg-transparent">
+          <div
+            className="flex-1 md:hidden"
+            onClick={() => setInspectorTarget(null)}
+          />
+          <InspectorPanel
+            family={activeInspectorFamily}
+            initialVariantId={inspectorTarget?.variantId}
+            globalPreviewText={previewText}
+            isFavorite={favorites.includes(activeInspectorFamily.id)}
+            isCompared={compareIds.includes(activeInspectorFamily.id)}
+            onClose={() => setInspectorTarget(null)}
+            onToggleFavorite={handleToggleFavorite}
+            onToggleCompare={handleToggleCompare}
+          />
+        </div>
+      )}
+
+      {/* Full-Viewport Drag & Drop Overlay */}
+      {isDragging && (
+        <div className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-zinc-900 border-2 border-dashed border-zinc-400 dark:border-zinc-500 p-10 text-center shadow-2xl">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-900 dark:text-zinc-100 mb-4">
+              <Upload className="w-7 h-7" />
+            </div>
+            <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
+              松开即可导入字体
+            </h2>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1.5">
+              支持单个或多个字体文件（TTF / OTF / WOFF / WOFF2），也支持直接拖入整个文件夹并自动扫描子目录
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

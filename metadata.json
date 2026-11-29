@@ -1,0 +1,6 @@
+{
+  "name": "字览 TypeFolio — 本地字体预览工作台",
+  "description": "专业本地字体文件与文件夹预览工具，支持拖拽导入文件夹与字体文件，支持横排与竖排排版预览、样式对比、样张生成与字形信息解析。",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
