@@ -20,6 +20,7 @@ jobs:
       - name: Install dependencies and build web
         run: |
           npm install
+          npm install --no-save vite @vitejs/plugin-react
           npm run build
 
       - name: Package into Windows EXE
