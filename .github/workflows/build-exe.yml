@@ -26,14 +26,14 @@ jobs:
 
       - name: 安装依赖并编译网页产物
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run build
 
       - name: 打包为 Windows 绿色版 EXE
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
-          npm install --save-dev electron electron-builder
+          npm install --save-dev electron electron-builder --legacy-peer-deps
           npx electron-builder --win portable --config electron-builder.json
 
       - name: 上传 EXE 安装包产物
