@@ -29,6 +29,9 @@ interface FontCardProps {
     enabled: boolean;
     cssFamily?: string;
     weight?: number;
+    hasVerticalAlternates?: boolean;
+    hasVertEllipsis?: boolean;
+    hasVertTwoDot?: boolean;
     scalePercent: number;
     offsetEm: number;
   };
@@ -277,6 +280,8 @@ export const FontCard: React.FC<FontCardProps> = ({
                 writingMode={writingMode}
                 verticalUpright={verticalUpright}
                 hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
+                hasVertEllipsis={activeVariant.metadata.hasVertEllipsis}
+                hasVertTwoDot={activeVariant.metadata.hasVertTwoDot}
                 symbolPairing={symbolPairing}
                 mangaEffects={mangaEffects}
                 className={`select-text whitespace-pre-wrap ${
@@ -397,6 +402,8 @@ export const FontCard: React.FC<FontCardProps> = ({
                 writingMode={writingMode}
                 verticalUpright={verticalUpright}
                 hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
+                hasVertEllipsis={activeVariant.metadata.hasVertEllipsis}
+                hasVertTwoDot={activeVariant.metadata.hasVertTwoDot}
                 symbolPairing={symbolPairing}
                 mangaEffects={mangaEffects}
                 className={`whitespace-pre-wrap ${

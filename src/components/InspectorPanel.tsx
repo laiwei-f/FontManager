@@ -44,6 +44,9 @@ interface InspectorPanelProps {
     enabled: boolean;
     cssFamily?: string;
     weight?: number;
+    hasVerticalAlternates?: boolean;
+    hasVertEllipsis?: boolean;
+    hasVertTwoDot?: boolean;
     scalePercent: number;
     offsetEm: number;
   };
@@ -59,61 +62,40 @@ interface InspectorPanelProps {
 
 const SPECIMEN_SETS = [
   {
-    orbitalTitle: '静静\n环行',
-    orbitalTime: '04:32',
-    orbitalCaption: '每个字\n都有自己的轨道',
-    bandText: '字之间字与字之间字与字之间',
-    bandCenter: '文字的空隙',
-    tocTitle: '日常目录',
-    tocItems: [
-      '清晨的光',
-      '一杯温水',
-      '楼下的树',
-      '路过的人',
-      '还没读完的书',
-      '夜里的风',
-    ],
-    tocFooter: 'NEXT PAGE / 新的一页',
-    coverTitle: '午夜漫游',
-    coverSubtitle: 'MIDNIGHT EDITION',
+    genreLabel: '日常 / 恋爱轻喜',
+    pageTag: 'P.14 · 日常对白',
+    dialogBubble: '「唔……那個……」「先別急著走嘛！話還沒說完呢——」',
+    narrationBox: '其實那天的事，我早就知道了。',
+    captionBox: '午後微風——。',
+    shoutLine: '「別開玩笑了——！！」',
+    chibiLine: '「真的嗎！？太好了♡♪」',
+    overlayLine: '「只要你回頭，我就一直在這裏……」',
+    sfxMain: 'ドキッ!!',
+    sfxSub: '心跳加速',
   },
   {
-    orbitalTitle: '山海\n之间',
-    orbitalTime: '19:45',
-    orbitalCaption: '笔墨落纸\n自有山河气象',
-    bandText: '横竖撇捺点提折钩横竖撇捺',
-    bandCenter: '笔画的秩序',
-    tocTitle: '建筑年鉴',
-    tocItems: [
-      '空间与光影',
-      '木构的呼吸',
-      '庭院的尺度',
-      '混凝土诗意',
-      '城市天际线',
-      '风穿过长廊',
-    ],
-    tocFooter: 'ARCHIVE VOL. 04',
-    coverTitle: '秋日私语',
-    coverSubtitle: 'AUTUMN NOTES',
+    genreLabel: '热血 / 少年战斗',
+    pageTag: 'P.88 · 决战分镜',
+    dialogBubble: '「切，真難纏啊……」「不過這種程度，還攔不住我！」',
+    narrationBox: '這一擊，凝聚了全部的覺悟。',
+    captionBox: '勝負——在此一舉！',
+    shoutLine: '「給我接招吧——！！」',
+    chibiLine: '「哇啊！？騙人的吧★」',
+    overlayLine: '「絕不退後半步……哪怕只剩最後一人。」',
+    sfxMain: '轟隆!!',
+    sfxSub: 'ゴゴゴ',
   },
   {
-    orbitalTitle: '白昼\n余温',
-    orbitalTime: '14:10',
-    orbitalCaption: '排印不仅是字\n更是呼吸的节奏',
-    bandText: 'Typography & Rhythm & Space',
-    bandCenter: 'Form & Void',
-    tocTitle: '刊物索引',
-    tocItems: [
-      'Prologue / 序言',
-      'Paper & Ink / 纸与墨',
-      'Grid Systems / 网格',
-      'Vertical Flow / 竖排',
-      'Glyph Craft / 造字',
-      'Colophon / 版权页',
-    ],
-    tocFooter: 'ISSUE NO. 12',
-    coverTitle: '星辰轨迹',
-    coverSubtitle: 'SOLSTICE TYPE',
+    genreLabel: '悬疑 / 心理剧情',
+    pageTag: 'P.27 · 心理独白',
+    dialogBubble: '「門外的人……是誰？」「別出聲，千萬別回頭。」',
+    narrationBox: '時鐘剛好停在零點零三分。',
+    captionBox: '走廊盡頭——無人應答。',
+    shoutLine: '「快逃啊——！！」',
+    chibiLine: '「咦……剛才那是什麼？」',
+    overlayLine: '「黑夜吞沒了走廊盡頭的腳步聲……」',
+    sfxMain: 'ザワッ…',
+    sfxSub: 'ギィィ',
   },
 ];
 
@@ -151,6 +133,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [activeTab, setActiveTab] = useState<InspectorTab>('specimens');
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
   const [specimenIndex, setSpecimenIndex] = useState<number>(0);
+  const [specimenUpright, setSpecimenUpright] = useState<boolean>(false);
+  const [specimenStripMode, setSpecimenStripMode] = useState<
+    'manga' | 'japanese' | 'global'
+  >('manga');
   const [copiedName, setCopiedName] = useState<boolean>(false);
 
   // Type Tester state
@@ -373,171 +359,455 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       <div className="flex-1 overflow-y-auto studio-scroll p-5">
         {activeTab === 'specimens' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between text-xs text-zinc-400 dark:text-zinc-500">
-              <span>实时排版样张 · 非厂商官方图</span>
-              <button
-                type="button"
-                onClick={() => setSpecimenIndex((i) => i + 1)}
-                className="flex items-center gap-1 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>换一组</span>
-              </button>
+            <div className="flex items-center justify-between gap-2 text-xs text-zinc-400 dark:text-zinc-500">
+              <span className="truncate">
+                {specimen.genreLabel} · 漫嵌实景
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSpecimenUpright((v) => !v)}
+                  className={`px-2 py-1 rounded-md border text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                    specimenUpright
+                      ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900'
+                      : 'border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+                  }`}
+                >
+                  {specimenUpright ? '直立混排' : '默认竖排'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSpecimenIndex((i) => i + 1)}
+                  className="flex items-center gap-1 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>换一组</span>
+                </button>
+              </div>
             </div>
 
-            {/* 2x2 Curated Specimen Poster Grid */}
+            {/* Hero: Authentic 3-Panel Manga Page Spread */}
+            <div className="rounded-lg bg-[#FAF9F5] dark:bg-zinc-950 border-[1.5px] border-zinc-900 dark:border-zinc-200 p-2.5 h-[256px] flex flex-col gap-2 overflow-hidden">
+              <div className="flex items-center justify-between text-[10px] text-zinc-500 dark:text-zinc-400 px-0.5 shrink-0">
+                <span>{specimen.pageTag}</span>
+                <span className="font-mono tabular-nums">
+                  {symbolPairing?.enabled ? '双字体符号配对' : '原生符号混排'}
+                </span>
+              </div>
+
+              <div className="flex-1 min-h-0 flex items-stretch gap-2">
+                {/* Left Stacked Panels (41%): Dark Monologue + Crisp Caption Box */}
+                <div className="w-[41%] flex flex-col gap-2 min-h-0">
+                  {/* Top-Left: Dark Screentone Monologue Panel */}
+                  <div className="flex-1 min-h-0 relative rounded-xs bg-zinc-900 border-[1.5px] border-zinc-900 dark:border-zinc-400 overflow-hidden flex items-center justify-center p-2.5">
+                    <svg
+                      className="absolute inset-0 w-full h-full opacity-20 pointer-events-none text-zinc-400"
+                      aria-hidden="true"
+                    >
+                      <defs>
+                        <pattern
+                          id="manga-dots-dark"
+                          width="6"
+                          height="6"
+                          patternUnits="userSpaceOnUse"
+                        >
+                          <circle cx="1.5" cy="1.5" r="0.85" fill="currentColor" />
+                        </pattern>
+                      </defs>
+                      <rect width="100%" height="100%" fill="url(#manga-dots-dark)" />
+                    </svg>
+                    <SpecimenTextRenderer
+                      text={specimen.narrationBox}
+                      bodyStyle={{
+                        ...fontStyleProps,
+                        fontSize: '12px',
+                        lineHeight: 1.55,
+                        letterSpacing: '0.03em',
+                      }}
+                      writingMode="vertical"
+                      verticalUpright={specimenUpright}
+                      hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
+                      hasVertEllipsis={activeVariant.metadata.hasVertEllipsis}
+                      hasVertTwoDot={activeVariant.metadata.hasVertTwoDot}
+                      symbolPairing={symbolPairing}
+                      className="relative z-10 max-h-full text-zinc-100 overflow-hidden"
+                    />
+                  </div>
+
+                  {/* Bottom-Left: Halftone Panel with Overlapping Narration Box */}
+                  <div className="h-[84px] shrink-0 relative rounded-xs bg-[#EBE9E1] dark:bg-zinc-900 border-[1.5px] border-zinc-900 dark:border-zinc-400 overflow-hidden flex items-center justify-center p-2">
+                    <svg
+                      className="absolute inset-0 w-full h-full opacity-30 pointer-events-none text-zinc-500"
+                      aria-hidden="true"
+                    >
+                      <line x1="0" y1="70" x2="140" y2="10" stroke="currentColor" strokeWidth="0.7" />
+                      <line x1="0" y1="84" x2="140" y2="24" stroke="currentColor" strokeWidth="0.5" />
+                    </svg>
+                    <div className="relative z-10 h-full w-full bg-white dark:bg-zinc-950 border-[1.2px] border-zinc-900 dark:border-zinc-300 px-2 py-1 flex items-center justify-center shadow-[1.5px_1.5px_0_rgba(24,24,27,0.2)] overflow-hidden">
+                      <SpecimenTextRenderer
+                        text={specimen.captionBox}
+                        bodyStyle={{
+                          ...fontStyleProps,
+                          fontSize: '11.5px',
+                          lineHeight: 1.45,
+                          letterSpacing: '0.02em',
+                        }}
+                        writingMode="vertical"
+                        verticalUpright={specimenUpright}
+                        hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
+                      hasVertEllipsis={activeVariant.metadata.hasVertEllipsis}
+                      hasVertTwoDot={activeVariant.metadata.hasVertTwoDot}
+                        symbolPairing={symbolPairing}
+                        className="max-h-full text-zinc-900 dark:text-zinc-100 overflow-hidden"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Main Dialogue Panel: Halftone + Tailed Oval Speech Bubble */}
+                <div className="flex-1 min-w-0 relative rounded-xs bg-[#EFEDE6] dark:bg-zinc-900 border-[1.5px] border-zinc-900 dark:border-zinc-400 overflow-hidden flex items-center justify-center p-3">
+                  <svg
+                    className="absolute inset-0 w-full h-full opacity-40 pointer-events-none text-zinc-400 dark:text-zinc-700"
+                    aria-hidden="true"
+                  >
+                    <defs>
+                      <pattern
+                        id="manga-dots-light"
+                        width="6"
+                        height="6"
+                        patternUnits="userSpaceOnUse"
+                      >
+                        <circle cx="1.5" cy="1.5" r="0.75" fill="currentColor" />
+                      </pattern>
+                    </defs>
+                    <rect width="100%" height="100%" fill="url(#manga-dots-light)" />
+                  </svg>
+
+                  {/* Speech Bubble with Pointer Tail */}
+                  <div className="relative z-10 w-full h-full flex items-center justify-center pb-2">
+                    <div className="relative w-full h-full rounded-[999px/44%] bg-white dark:bg-zinc-950 border-[1.8px] border-zinc-900 dark:border-zinc-200 px-3.5 py-3 flex items-center justify-center shadow-[2px_2px_0_rgba(24,24,27,0.14)]">
+                      <SpecimenTextRenderer
+                        text={specimen.dialogBubble}
+                        bodyStyle={{
+                          ...fontStyleProps,
+                          fontSize: '13.5px',
+                          lineHeight: 1.6,
+                          letterSpacing: '0.02em',
+                        }}
+                        writingMode="vertical"
+                        verticalUpright={specimenUpright}
+                        hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
+                      hasVertEllipsis={activeVariant.metadata.hasVertEllipsis}
+                      hasVertTwoDot={activeVariant.metadata.hasVertTwoDot}
+                        symbolPairing={symbolPairing}
+                        mangaEffects={mangaEffects}
+                        className="h-full max-w-full text-zinc-900 dark:text-zinc-100 overflow-hidden"
+                      />
+                      {/* Clean Comic Speech Tail */}
+                      <svg
+                        viewBox="0 0 24 20"
+                        className="absolute -bottom-[13px] left-7 w-5 h-4 text-white dark:text-zinc-950 pointer-events-none"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M4,0 L8,18 L20,0"
+                          fill="currentColor"
+                          stroke="#18181B"
+                          strokeWidth="2.2"
+                          strokeLinejoin="round"
+                          className="dark:stroke-zinc-200"
+                        />
+                        <rect x="3" y="-2" width="18" height="4" fill="currentColor" />
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 2x2 Manga Lettering Scenarios Grid */}
             <div className="grid grid-cols-2 gap-3">
-              {/* Poster 1: Dark Orbital */}
-              <div className="aspect-square rounded-lg bg-[#121215] text-white p-4 relative overflow-hidden flex flex-col justify-between border border-zinc-800">
+              {/* Panel 1: Asymmetric Comic Burst Bubble */}
+              <div className="aspect-square rounded-lg bg-[#F5F4EF] dark:bg-zinc-900 border-[1.2px] border-zinc-900/20 dark:border-zinc-700 p-2.5 relative overflow-hidden flex flex-col justify-between">
+                <div className="flex items-center justify-between text-[9px] text-zinc-500 dark:text-zinc-400 z-10">
+                  <span>爆框呐喊</span>
+                  <span className="font-mono">SHOUT</span>
+                </div>
+
+                <div className="relative flex-1 min-h-0 flex items-center justify-center">
+                  <svg
+                    viewBox="0 0 160 160"
+                    className="w-full h-full text-white dark:text-zinc-950 drop-shadow-[1.5px_1.5px_0_rgba(24,24,27,0.18)]"
+                    aria-hidden="true"
+                  >
+                    <polygon
+                      points="80,4 94,24 122,10 120,34 150,34 134,58 157,78 134,96 150,124 122,124 120,149 94,136 80,156 66,136 40,149 38,124 10,124 26,96 3,78 26,58 10,34 40,34 38,10 66,24"
+                      fill="currentColor"
+                      stroke="#18181B"
+                      strokeWidth="2.2"
+                      strokeLinejoin="round"
+                      className="dark:stroke-zinc-200"
+                    />
+                  </svg>
+                  <div className="absolute inset-5 flex items-center justify-center overflow-hidden">
+                    <SpecimenTextRenderer
+                      text={specimen.shoutLine}
+                      bodyStyle={{
+                        ...fontStyleProps,
+                        fontSize: '13.5px',
+                        lineHeight: 1.35,
+                        letterSpacing: '0.02em',
+                        fontWeight: 700,
+                      }}
+                      writingMode="vertical"
+                      verticalUpright={specimenUpright}
+                      hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
+                      hasVertEllipsis={activeVariant.metadata.hasVertEllipsis}
+                      hasVertTwoDot={activeVariant.metadata.hasVertTwoDot}
+                      symbolPairing={symbolPairing}
+                      className="max-h-[96px] text-zinc-950 dark:text-zinc-50"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Panel 2: Cloud / Scalloped Chibi Bubble */}
+              <div className="aspect-square rounded-lg bg-[#FAF9F5] dark:bg-zinc-950 border-[1.2px] border-zinc-900/20 dark:border-zinc-700 p-2.5 relative overflow-hidden flex flex-col justify-between">
+                <div className="flex items-center justify-between text-[9px] text-zinc-500 dark:text-zinc-400 z-10">
+                  <span>吐槽 / 萌系</span>
+                  <span className="font-mono">CHIBI</span>
+                </div>
+
+                <div className="relative flex-1 min-h-0 flex items-center justify-center">
+                  <svg
+                    viewBox="0 0 160 150"
+                    className="w-full h-full text-white dark:text-zinc-900"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M44,24 C56,10 78,10 90,22 C106,10 132,16 138,36 C154,48 154,74 142,88 C152,106 140,128 118,128 C104,142 78,142 64,130 C44,140 20,128 18,106 C6,92 8,66 20,54 C14,36 28,22 44,24 Z"
+                      fill="currentColor"
+                      stroke="#18181B"
+                      strokeWidth="2"
+                      strokeDasharray="4 2.5"
+                      className="dark:stroke-zinc-300"
+                    />
+                  </svg>
+                  <div className="absolute inset-4 flex items-center justify-center overflow-hidden">
+                    <SpecimenTextRenderer
+                      text={specimen.chibiLine}
+                      bodyStyle={{
+                        ...fontStyleProps,
+                        fontSize: '12.5px',
+                        lineHeight: 1.48,
+                        letterSpacing: '0.03em',
+                      }}
+                      writingMode="vertical"
+                      verticalUpright={specimenUpright}
+                      hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
+                      hasVertEllipsis={activeVariant.metadata.hasVertEllipsis}
+                      hasVertTwoDot={activeVariant.metadata.hasVertTwoDot}
+                      symbolPairing={symbolPairing}
+                      className="max-h-[98px] text-zinc-900 dark:text-zinc-100"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Panel 3: Off-Bubble White Halo Stroke over Screentone Shadow */}
+              <div className="aspect-square rounded-lg bg-[#1C1C21] border border-zinc-800 p-2.5 relative overflow-hidden flex flex-col justify-between">
                 <svg
-                  viewBox="0 0 200 200"
-                  className="absolute inset-0 w-full h-full opacity-30 pointer-events-none"
+                  viewBox="0 0 160 160"
+                  className="absolute inset-0 w-full h-full opacity-35 pointer-events-none text-zinc-400"
                   aria-hidden="true"
                 >
-                  <ellipse
-                    cx="100"
-                    cy="100"
-                    rx="78"
-                    ry="46"
-                    transform="rotate(-28 100 100)"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="0.7"
-                  />
-                  <ellipse
-                    cx="100"
-                    cy="100"
-                    rx="72"
-                    ry="38"
-                    transform="rotate(24 100 100)"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="0.7"
-                  />
-                  <circle cx="48" cy="142" r="2.5" fill="currentColor" />
-                  <circle cx="152" cy="56" r="2" fill="currentColor" />
+                  <defs>
+                    <pattern
+                      id="manga-hatch-dark"
+                      width="8"
+                      height="8"
+                      patternUnits="userSpaceOnUse"
+                      patternTransform="rotate(32)"
+                    >
+                      <line x1="0" y1="0" x2="0" y2="8" stroke="currentColor" strokeWidth="1" />
+                    </pattern>
+                  </defs>
+                  <rect width="100%" height="100%" fill="url(#manga-hatch-dark)" />
+                  <circle cx="120" cy="40" r="56" fill="#09090B" fillOpacity="0.45" />
                 </svg>
 
-                <div className="flex justify-end text-[10px] font-mono tabular-nums text-zinc-400">
-                  {specimen.orbitalTime}
+                <div className="flex items-center justify-between text-[9px] text-zinc-300 z-10">
+                  <span>无框压图白边</span>
+                  <span className="font-mono">HALO</span>
                 </div>
 
-                <div
-                  style={fontStyleProps}
-                  className="text-center text-2xl leading-tight whitespace-pre-line tracking-wider my-auto z-10"
-                >
-                  {specimen.orbitalTitle}
-                </div>
-
-                <div
-                  style={fontStyleProps}
-                  className="text-[9px] text-zinc-400 leading-snug whitespace-pre-line z-10"
-                >
-                  {specimen.orbitalCaption}
+                <div className="flex-1 min-h-0 flex items-center justify-center z-10 px-1 py-1 overflow-hidden">
+                  <SpecimenTextRenderer
+                    text={specimen.overlayLine}
+                    bodyStyle={{
+                      ...fontStyleProps,
+                      fontSize: '13.5px',
+                      lineHeight: 1.6,
+                      letterSpacing: '0.03em',
+                      color: '#09090b',
+                    }}
+                    writingMode="vertical"
+                    verticalUpright={specimenUpright}
+                    hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
+                      hasVertEllipsis={activeVariant.metadata.hasVertEllipsis}
+                      hasVertTwoDot={activeVariant.metadata.hasVertTwoDot}
+                    symbolPairing={symbolPairing}
+                    mangaEffects={{
+                      bubbleStyle: 'none',
+                      strokeWidth: 1.5,
+                      strokeColor: 'white',
+                    }}
+                    className="max-h-[112px]"
+                  />
                 </div>
               </div>
 
-              {/* Poster 2: Kinetic Spacing Contrast */}
-              <div className="aspect-square rounded-lg bg-[#161618] text-white overflow-hidden flex flex-col justify-between border border-zinc-800 select-none">
-                <div
-                  style={fontStyleProps}
-                  className="text-xs text-zinc-400/75 leading-relaxed tracking-widest -rotate-6 scale-110 px-1 pt-1 truncate"
+              {/* Panel 4: Radial Focus Lines (集中線) + Dramatic Manga SFX */}
+              <div className="aspect-square rounded-lg bg-[#F1F0EA] dark:bg-zinc-900 border-[1.2px] border-zinc-900/20 dark:border-zinc-700 p-2.5 relative overflow-hidden flex flex-col justify-between">
+                <svg
+                  viewBox="0 0 160 160"
+                  className="absolute inset-0 w-full h-full opacity-25 pointer-events-none text-zinc-900 dark:text-zinc-200"
+                  aria-hidden="true"
                 >
-                  {specimen.bandText}
-                </div>
-                <div
-                  style={fontStyleProps}
-                  className="bg-[#F4F4F1] text-zinc-900 py-3 px-2 text-center text-base font-medium tracking-wider shadow-sm"
-                >
-                  {specimen.bandCenter}
-                </div>
-                <div
-                  style={fontStyleProps}
-                  className="text-xs text-zinc-400/75 leading-relaxed tracking-widest -rotate-6 scale-110 px-1 pb-1 truncate"
-                >
-                  {specimen.bandText}
-                </div>
-              </div>
-
-              {/* Poster 3: Editorial Table of Contents */}
-              <div className="aspect-square rounded-lg bg-[#F9F9F7] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 p-3.5 flex flex-col justify-between border border-zinc-200/80 dark:border-zinc-800">
-                <div
-                  style={fontStyleProps}
-                  className="text-sm font-semibold tracking-wide border-b border-zinc-900/80 dark:border-zinc-300/60 pb-1.5"
-                >
-                  {specimen.tocTitle}
-                </div>
-
-                <ul className="space-y-1 my-auto py-1">
-                  {specimen.tocItems.map((item, idx) => (
-                    <li
-                      key={item}
-                      className="flex items-baseline justify-between gap-2 text-[9px] border-b border-zinc-200/70 dark:border-zinc-800 pb-0.5"
-                    >
-                      <span className="font-mono tabular-nums text-zinc-400">
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <span
-                        style={fontStyleProps}
-                        className="truncate text-zinc-800 dark:text-zinc-200"
-                      >
-                        {item}
-                      </span>
-                    </li>
+                  {[
+                    [8, 8, 52, 52],
+                    [40, 0, 62, 46],
+                    [80, 0, 80, 42],
+                    [120, 0, 98, 46],
+                    [152, 8, 108, 52],
+                    [160, 45, 114, 65],
+                    [160, 85, 116, 85],
+                    [160, 125, 112, 102],
+                    [148, 155, 104, 112],
+                    [110, 160, 94, 116],
+                    [72, 160, 76, 118],
+                    [34, 160, 58, 114],
+                    [6, 146, 48, 106],
+                    [0, 108, 44, 92],
+                    [0, 68, 44, 72],
+                    [0, 34, 48, 56],
+                  ].map(([x1, y1, x2, y2], idx) => (
+                    <line
+                      key={idx}
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke="currentColor"
+                      strokeWidth={idx % 2 === 0 ? '1.2' : '0.7'}
+                    />
                   ))}
-                </ul>
+                </svg>
 
-                <div className="text-[7px] font-mono tracking-widest text-zinc-400 text-right">
-                  {specimen.tocFooter}
-                </div>
-              </div>
-
-              {/* Poster 4: Minimalist Vinyl / Book Sleeve */}
-              <div className="aspect-square rounded-lg bg-[#EAEAE4] dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 p-3 relative overflow-hidden flex flex-col justify-between border border-zinc-200 dark:border-zinc-700">
-                <div className="flex items-center justify-between text-[8px] font-mono text-zinc-500 dark:text-zinc-400">
-                  <span>SIDE A</span>
-                  <span>33⅓ RPM</span>
+                <div className="flex items-center justify-between text-[9px] text-zinc-500 dark:text-zinc-400 z-10">
+                  <span>拟声词集中线</span>
+                  <span className="font-mono">SFX</span>
                 </div>
 
-                {/* Geometric Light & Disc Graphic */}
-                <div className="relative flex-1 flex items-center justify-center my-1">
-                  <div className="w-20 h-20 rounded-full bg-zinc-900 flex items-center justify-center shadow-md">
-                    <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-400 to-amber-200 flex items-center justify-center">
-                      <div className="w-2 h-2 rounded-full bg-zinc-900" />
-                    </div>
-                  </div>
-                  <div className="absolute left-1 bottom-1 bg-zinc-950/85 text-white px-2 py-1.5 rounded-xs backdrop-blur-xs">
-                    <div
-                      style={fontStyleProps}
-                      className="text-xs tracking-wider leading-none"
-                    >
-                      {specimen.coverTitle}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="text-[8px] font-mono tracking-widest text-zinc-500 dark:text-zinc-400">
-                  {specimen.coverSubtitle}
+                <div className="flex-1 min-h-0 flex items-center justify-center gap-1.5 z-10 -rotate-3">
+                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400 writing-vertical tracking-widest select-none">
+                    {specimen.sfxSub}
+                  </span>
+                  <SpecimenTextRenderer
+                    text={specimen.sfxMain}
+                    bodyStyle={{
+                      ...fontStyleProps,
+                      fontSize: '23px',
+                      lineHeight: 1.15,
+                      letterSpacing: '0.06em',
+                      fontWeight: 800,
+                      color: '#18181b',
+                    }}
+                    writingMode="vertical"
+                    verticalUpright={specimenUpright}
+                    hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
+                      hasVertEllipsis={activeVariant.metadata.hasVertEllipsis}
+                      hasVertTwoDot={activeVariant.metadata.hasVertTwoDot}
+                    symbolPairing={symbolPairing}
+                    mangaEffects={{
+                      bubbleStyle: 'none',
+                      strokeWidth: 2,
+                      strokeColor: 'white',
+                    }}
+                    className="drop-shadow-[2px_2px_0_rgba(24,24,27,0.85)]"
+                  />
                 </div>
               </div>
             </div>
 
-            {/* Vertical Rhythm Showcase Strip */}
-            <div className="pt-2">
-              <div className="text-xs text-zinc-400 dark:text-zinc-500 mb-2">
-                竖排韵律示例
+            {/* Bottom Manga Punctuation & Japanese Vertical Check Strip */}
+            <div className="pt-1 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-0.5 bg-zinc-100 dark:bg-zinc-800/80 p-0.5 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setSpecimenStripMode('manga')}
+                    className={`px-2 py-0.5 rounded text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                      specimenStripMode === 'manga'
+                        ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    漫嵌符号
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSpecimenStripMode('japanese')}
+                    className={`px-2 py-0.5 rounded text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                      specimenStripMode === 'japanese'
+                        ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    日文标点
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSpecimenStripMode('global')}
+                    className={`px-2 py-0.5 rounded text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                      specimenStripMode === 'global'
+                        ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    当前文本
+                  </button>
+                </div>
+
+                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                  {activeVariant.opentypeFont
+                    ? missingMangaSymbols.length === 0
+                      ? '关键漫嵌符号齐全'
+                      : `缺 ${missingMangaSymbols.length} 个符号：${missingMangaSymbols.slice(0, 5).join(' ')}`
+                    : activeVariant.metadata.hasVerticalAlternates
+                      ? '原生 vert 竖排'
+                      : '回退竖排纠偏'}
+                </span>
               </div>
-              <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[#FAFAF8] dark:bg-zinc-950 p-4 h-[196px] overflow-x-auto studio-scroll flex justify-end">
+
+              <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[#FAFAF8] dark:bg-zinc-950 p-4 h-[200px] overflow-x-auto studio-scroll flex justify-end">
                 <SpecimenTextRenderer
                   text={
-                    globalPreviewText.trim() ||
-                    '山中何事？松花釀酒，春水煎茶。字句落紙，横豎皆成風景。'
+                    specimenStripMode === 'manga'
+                      ? '「別開玩笑了——！！」「真的嗎！？太好了♡♪」\n…… —— ‼ ⁈ ⁉ 『』 【】 ★ ☆ ～\n臺 裏 著 嚇 懵 嘶 咻 哇 唔 欸'
+                      : specimenStripMode === 'japanese'
+                        ? '「ちょっと待って〜！」えっ、本当ですか？\n『すごい…‥！』うそーっ！！――まあ、いいけど・〝確認〟'
+                        : globalPreviewText.trim() ||
+                          '「唔……那个……」「别开玩笑了——！！」「真的吗！？太好了♡♪」'
                   }
-                  bodyStyle={{ ...fontStyleProps, fontSize: '20px', lineHeight: 1.7 }}
+                  bodyStyle={{ ...fontStyleProps, fontSize: '19px', lineHeight: 1.75 }}
                   writingMode="vertical"
-                  verticalUpright={false}
+                  verticalUpright={specimenUpright}
                   hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
+                      hasVertEllipsis={activeVariant.metadata.hasVertEllipsis}
+                      hasVertTwoDot={activeVariant.metadata.hasVertTwoDot}
                   symbolPairing={symbolPairing}
+                  mangaEffects={mangaEffects}
                   className="h-full text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap"
                 />
               </div>
@@ -755,6 +1025,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       writingMode={testerWritingMode}
                       verticalUpright={testerUpright}
                       hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
+                      hasVertEllipsis={activeVariant.metadata.hasVertEllipsis}
+                      hasVertTwoDot={activeVariant.metadata.hasVertTwoDot}
                       symbolPairing={symbolPairing}
                       mangaEffects={mangaEffects}
                       className={`whitespace-pre-wrap ${

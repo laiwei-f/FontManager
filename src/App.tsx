@@ -88,7 +88,9 @@ const PRESET_TEXTS = {
   mangaDialog:
     '「唔……那个……」「别开玩笑了——！！」「真的吗！？太好了♡♪」',
   mangaCheck:
-    '…… —— ！？ ‼ ⁈ 「」 『』 【】 ♡ ♥ ★ ☆ ♪ ～ 臺 裏 著 嚇 懵 嘶',
+    '…… —— ！？ ‼ ⁈ ⁉ 「」 『』 【】 ♡ ♥ ★ ☆ ♪ ～ 〜 ー ‥ ・ 臺 裏 著 嚇 懵 嘶',
+  japanese:
+    '「ちょっと待って〜！」えっ、本当ですか？『すごい…‥！』うそーっ！！・〝確認〟',
   poetry:
     '山中何事？松花釀酒，春水煎茶。清風徐來，水波不興，舉酒屬客，誦明月之詩。',
   latin:
@@ -616,6 +618,9 @@ export default function App() {
       enabled: true,
       cssFamily: symVariant.cssFamily,
       weight: symFamily.source === 'builtin' ? symVariant.weight : undefined,
+      hasVerticalAlternates: symVariant.metadata.hasVerticalAlternates,
+      hasVertEllipsis: symVariant.metadata.hasVertEllipsis,
+      hasVertTwoDot: symVariant.metadata.hasVertTwoDot,
       scalePercent: symbolPairing.scalePercent,
       offsetEm: symbolPairing.offsetEm,
     };
@@ -1267,6 +1272,7 @@ export default function App() {
                         ['prose', '散文'],
                         ['mangaDialog', '漫画对白'],
                         ['mangaCheck', '符号体检'],
+                        ['japanese', '日文标点'],
                         ['poetry', '诗词'],
                         ['latin', '英文'],
                         ['numbers', '数字'],

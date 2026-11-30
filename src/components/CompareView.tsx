@@ -22,6 +22,9 @@ interface CompareViewProps {
     enabled: boolean;
     cssFamily?: string;
     weight?: number;
+    hasVerticalAlternates?: boolean;
+    hasVertEllipsis?: boolean;
+    hasVertTwoDot?: boolean;
     scalePercent: number;
     offsetEm: number;
   };
@@ -197,6 +200,8 @@ export const CompareView: React.FC<CompareViewProps> = ({
                         writingMode={writingMode}
                         verticalUpright={verticalUpright}
                         hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
+                        hasVertEllipsis={activeVariant.metadata.hasVertEllipsis}
+                        hasVertTwoDot={activeVariant.metadata.hasVertTwoDot}
                         symbolPairing={symbolPairing}
                         mangaEffects={mangaEffects}
                         className={`whitespace-pre-wrap ${

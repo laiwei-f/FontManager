@@ -58,6 +58,8 @@ export interface ParsedFontMetadata {
   isMonospace: boolean;
   isVariable: boolean;
   hasVerticalAlternates: boolean;
+  hasVertEllipsis?: boolean;
+  hasVertTwoDot?: boolean;
   supportsCJK: boolean;
   supportsLatin: boolean;
   variableAxes?: Array<{

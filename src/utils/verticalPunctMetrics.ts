@@ -9,15 +9,21 @@ interface GlyphBox {
   centerY: number;
   width: number;
   height: number;
+  advanceWidth: number;
+  fontAscent: number | null;
+  fontDescent: number | null;
 }
 
-const CANVAS_SIZE = 128;
+const CANVAS_SIZE = 160;
 const SAMPLE_FONT_SIZE = 64;
-const CENTER_COORD = CANVAS_SIZE / 2;
+const DRAW_X = CANVAS_SIZE / 2;
+const BASELINE_Y = 104;
 
 const metricsCache = new Map<string, VerticalPunctMetrics>();
 const rotatedMetricsCache = new Map<string, number>();
 const refBoxCache = new Map<string, GlyphBox>();
+const dashTrackingCache = new Map<string, number>();
+const ellipsisTrackingCache = new Map<string, number>();
 
 let sharedCanvas: HTMLCanvasElement | null = null;
 
@@ -44,8 +50,21 @@ function measureGlyphInkBox(
   ctx.fillStyle = '#000000';
   ctx.font = `${fontStyle} ${fontWeight} ${SAMPLE_FONT_SIZE}px ${fontFamily}`;
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(char, CENTER_COORD, CENTER_COORD);
+  ctx.textBaseline = 'alphabetic';
+
+  const tm = ctx.measureText(char);
+  const fontAscent =
+    typeof tm.fontBoundingBoxAscent === 'number' &&
+    Number.isFinite(tm.fontBoundingBoxAscent)
+      ? tm.fontBoundingBoxAscent
+      : null;
+  const fontDescent =
+    typeof tm.fontBoundingBoxDescent === 'number' &&
+    Number.isFinite(tm.fontBoundingBoxDescent)
+      ? tm.fontBoundingBoxDescent
+      : null;
+
+  ctx.fillText(char, DRAW_X, BASELINE_Y);
 
   const img = ctx.getImageData(0, 0, CANVAS_SIZE, CANVAS_SIZE).data;
   let minX = CANVAS_SIZE;
@@ -74,6 +93,9 @@ function measureGlyphInkBox(
     centerY: (minY + maxY) / 2,
     width: maxX - minX + 1,
     height: maxY - minY + 1,
+    advanceWidth: tm.width || 0,
+    fontAscent,
+    fontDescent,
   };
 }
 
@@ -88,10 +110,13 @@ function getReferenceIdeographBox(
 
   const box = measureGlyphInkBox('中', fontFamily, fontWeight, fontStyle) ||
     measureGlyphInkBox('永', fontFamily, fontWeight, fontStyle) || {
-      centerX: CENTER_COORD,
-      centerY: CENTER_COORD,
+      centerX: DRAW_X,
+      centerY: BASELINE_Y - SAMPLE_FONT_SIZE * 0.38,
       width: SAMPLE_FONT_SIZE * 0.85,
       height: SAMPLE_FONT_SIZE * 0.85,
+      advanceWidth: SAMPLE_FONT_SIZE,
+      fontAscent: SAMPLE_FONT_SIZE * 0.88,
+      fontDescent: SAMPLE_FONT_SIZE * 0.12,
     };
 
   refBoxCache.set(key, box);
@@ -102,6 +127,8 @@ export function clearVerticalPunctMetricsCache(): void {
   metricsCache.clear();
   rotatedMetricsCache.clear();
   refBoxCache.clear();
+  dashTrackingCache.clear();
+  ellipsisTrackingCache.clear();
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -161,21 +188,33 @@ export function getVerticalPunctMetrics(params: {
   );
 
   // Determine vertical spacing trim gently without `top` shifting (prevents overlapping previous glyph)
-  const isSmallDot = char === '，' || char === '。' || char === '、';
+  const isSmallDot =
+    char === '，' || char === '。' || char === '、' || char === '．';
+  const isMiddleDot = char === '・' || char === '·';
   let marginTopEm = -0.06;
   let marginBottomEm = -0.06;
 
   if (isSmallDot) {
-    const isBottomHeavy = glyphBox.centerY > refBox.centerY + SAMPLE_FONT_SIZE * 0.12;
+    const isBottomHeavy =
+      glyphBox.centerY > refBox.centerY + SAMPLE_FONT_SIZE * 0.12;
+    const isTopHeavy =
+      glyphBox.centerY < refBox.centerY - SAMPLE_FONT_SIZE * 0.12;
     if (isBottomHeavy) {
-      // Simplified Chinese bottom-left punctuation: lots of empty space above, small space below
-      marginTopEm = -0.26;
+      // Bottom-left punctuation: trim extra empty space above
+      marginTopEm = -0.24;
       marginBottomEm = -0.02;
+    } else if (isTopHeavy) {
+      // Top-right Japanese punctuation: trim extra empty space below
+      marginTopEm = -0.02;
+      marginBottomEm = -0.24;
     } else {
-      // Already centered punctuation (e.g. Traditional Chinese): equal breathing room above & below
+      // Vertically centered punctuation: equal breathing room above & below
       marginTopEm = -0.14;
       marginBottomEm = -0.14;
     }
+  } else if (isMiddleDot) {
+    marginTopEm = -0.08;
+    marginBottomEm = -0.08;
   }
 
   const result: VerticalPunctMetrics = {
@@ -190,7 +229,8 @@ export function getVerticalPunctMetrics(params: {
 
 /**
  * For 90deg clockwise rotated symbols in vertical-rl without native OpenType `vert` alternates,
- * measure offset relative to the glyph's own em-cell center (`CENTER_COORD`) to avoid Latin/CJK baseline skew.
+ * compute horizontal shift relative to the font's CSS central baseline `(fontAscent - fontDescent) / 2`
+ * so baseline-aligned glyphs (`…`, `—`, `‥`, `〜`) center accurately across CJK & Latin fonts.
  */
 export function getRotatedVerticalSymbolShiftX(params: {
   char: string;
@@ -221,13 +261,122 @@ export function getRotatedVerticalSymbolShiftX(params: {
     return 0;
   }
 
+  const cssCentralY =
+    glyphBox.fontAscent !== null && glyphBox.fontDescent !== null
+      ? BASELINE_Y - (glyphBox.fontAscent - glyphBox.fontDescent) / 2
+      : BASELINE_Y - SAMPLE_FONT_SIZE * 0.38;
+
   const shiftXEm = Number(
     clamp(
-      (glyphBox.centerY - CENTER_COORD) / SAMPLE_FONT_SIZE,
-      -0.28,
-      0.28
+      (glyphBox.centerY - cssCentralY) / SAMPLE_FONT_SIZE,
+      -0.48,
+      0.48
     ).toFixed(3)
   );
   rotatedMetricsCache.set(cacheKey, shiftXEm);
   return shiftXEm;
+}
+
+/**
+ * Measure ink span vs advance width of horizontal dashes (`—`, `―`, `─`, `–`)
+ * so consecutive vertical dashes (`——`, `――`) join seamlessly without gaps.
+ */
+export function getVerticalDashTrackingEm(params: {
+  char: string;
+  symbolFontFamily: string;
+  symbolFontWeight?: string | number;
+  symbolFontStyle?: string;
+}): number {
+  const {
+    char,
+    symbolFontFamily,
+    symbolFontWeight = 400,
+    symbolFontStyle = 'normal',
+  } = params;
+
+  const cacheKey = `dash|${char}|${symbolFontFamily}|${symbolFontWeight}|${symbolFontStyle}`;
+  const cached = dashTrackingCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const glyphBox = measureGlyphInkBox(
+    char,
+    symbolFontFamily,
+    symbolFontWeight,
+    symbolFontStyle
+  );
+
+  if (!glyphBox || glyphBox.advanceWidth <= 0) {
+    dashTrackingCache.set(cacheKey, 0);
+    return 0;
+  }
+
+  const gapPx = glyphBox.advanceWidth - glyphBox.width;
+  if (gapPx <= SAMPLE_FONT_SIZE * 0.03) {
+    dashTrackingCache.set(cacheKey, 0);
+    return 0;
+  }
+
+  const trackingEm = Number(
+    clamp(-(gapPx / SAMPLE_FONT_SIZE + 0.03), -0.36, 0).toFixed(3)
+  );
+  dashTrackingCache.set(cacheKey, trackingEm);
+  return trackingEm;
+}
+
+/**
+ * Balance dot spacing across consecutive ellipsis glyphs (`……`, `‥‥`) when
+ * rotated without native `vert` alternates, preventing narrow/Latin ellipsis cramping.
+ */
+export function getVerticalEllipsisTrackingEm(params: {
+  char: string;
+  symbolFontFamily: string;
+  symbolFontWeight?: string | number;
+  symbolFontStyle?: string;
+}): number {
+  const {
+    char,
+    symbolFontFamily,
+    symbolFontWeight = 400,
+    symbolFontStyle = 'normal',
+  } = params;
+
+  const cacheKey = `ell|${char}|${symbolFontFamily}|${symbolFontWeight}|${symbolFontStyle}`;
+  const cached = ellipsisTrackingCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const glyphBox = measureGlyphInkBox(
+    char,
+    symbolFontFamily,
+    symbolFontWeight,
+    symbolFontStyle
+  );
+
+  if (!glyphBox || glyphBox.advanceWidth <= 0) {
+    ellipsisTrackingCache.set(cacheKey, 0);
+    return 0;
+  }
+
+  const dotCount = char === '‥' ? 2 : 3;
+  const dotSize = clamp(
+    glyphBox.height,
+    SAMPLE_FONT_SIZE * 0.08,
+    SAMPLE_FONT_SIZE * 0.22
+  );
+  const intraGap = Math.max(
+    0,
+    (glyphBox.width - dotCount * dotSize) / Math.max(1, dotCount - 1)
+  );
+  const outerGap = Math.max(0, glyphBox.advanceWidth - glyphBox.width);
+
+  let trackingEm = 0;
+  if (glyphBox.advanceWidth < SAMPLE_FONT_SIZE * 0.62) {
+    const targetGap = Math.max(intraGap, SAMPLE_FONT_SIZE * 0.12);
+    trackingEm = clamp((targetGap - outerGap) / SAMPLE_FONT_SIZE, 0, 0.12);
+  } else if (intraGap - outerGap > SAMPLE_FONT_SIZE * 0.03) {
+    trackingEm = clamp((intraGap - outerGap) / SAMPLE_FONT_SIZE, 0, 0.12);
+  }
+
+  const rounded = Number(trackingEm.toFixed(3));
+  ellipsisTrackingCache.set(cacheKey, rounded);
+  return rounded;
 }

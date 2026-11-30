@@ -344,7 +344,29 @@ export async function loadLocalFontFromBuffer(params: {
       | { isFixedPitch?: number }
       | undefined;
     const gsub = tables?.gsub as
-      | { features?: Array<{ tag?: string }> }
+      | {
+          features?: Array<{
+            tag?: string;
+            feature?: { lookupListIndexes?: number[] };
+          }>;
+          lookups?: Array<{
+            lookupType?: number;
+            subtables?: Array<{
+              coverage?: {
+                format?: number;
+                glyphs?: number[];
+                ranges?: Array<{ start: number; end: number }>;
+              };
+              extension?: {
+                coverage?: {
+                  format?: number;
+                  glyphs?: number[];
+                  ranges?: Array<{ start: number; end: number }>;
+                };
+              };
+            }>;
+          }>;
+        }
       | undefined;
     const fvar = tables?.fvar as
       | {
@@ -358,6 +380,42 @@ export async function loadLocalFontFromBuffer(params: {
         }
       | undefined;
 
+    const hasVertGlyphForChar = (ch: string): boolean => {
+      if (!gsub?.features || !gsub?.lookups) return false;
+      let gid = 0;
+      try {
+        gid = parsedFont!.charToGlyphIndex(ch);
+      } catch {
+        gid = 0;
+      }
+      if (!gid) return false;
+      const vertLookups = new Set<number>();
+      for (const feat of gsub.features) {
+        if (feat.tag === 'vert' || feat.tag === 'vrt2') {
+          for (const li of feat.feature?.lookupListIndexes || []) {
+            vertLookups.add(li);
+          }
+        }
+      }
+      for (const li of vertLookups) {
+        const lk = gsub.lookups[li];
+        if (!lk?.subtables) continue;
+        for (const rawSub of lk.subtables) {
+          const sub = lk.lookupType === 7 ? rawSub.extension : rawSub;
+          const cov = sub?.coverage;
+          if (!cov) continue;
+          if (cov.format === 1 && cov.glyphs?.includes(gid)) return true;
+          if (
+            cov.format === 2 &&
+            cov.ranges?.some((r) => gid >= r.start && gid <= r.end)
+          ) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
     const weightClass = os2?.usWeightClass || inferWeightFromSubfamily(subfamily, fileName);
     const isItalic = /italic|oblique|斜体/i.test(`${subfamily} ${fileName}`);
     const isMonospace =
@@ -368,6 +426,12 @@ export async function loadLocalFontFromBuffer(params: {
     const hasVerticalAlternates = Boolean(
       gsub?.features?.some((feat) => feat.tag === 'vert' || feat.tag === 'vrt2')
     );
+    const hasVertEllipsis = hasVerticalAlternates
+      ? hasVertGlyphForChar('…')
+      : false;
+    const hasVertTwoDot = hasVerticalAlternates
+      ? hasVertGlyphForChar('‥')
+      : false;
 
     const supportsCJK = testSampleGlyphs(parsedFont, '一永中国字文人天');
     const supportsLatin = testSampleGlyphs(parsedFont, 'AaBbCcEeRrSs');
@@ -391,6 +455,8 @@ export async function loadLocalFontFromBuffer(params: {
       isMonospace,
       isVariable,
       hasVerticalAlternates,
+      hasVertEllipsis,
+      hasVertTwoDot,
       supportsCJK,
       supportsLatin,
       variableAxes: fvar?.axes?.map((ax) => ({
@@ -575,6 +641,10 @@ export function getMissingCharsForVariant(
 
 // Curated real live-rendered starter fonts (with system fallbacks for instant offline reliability)
 export function createBuiltinStarterFonts(): FontFamilyItem[] {
+  const isMac =
+    typeof navigator !== 'undefined' &&
+    /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+
   const defs: Array<{
     id: string;
     displayName: string;
@@ -670,7 +740,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
       supportsCJK: true,
       supportsLatin: true,
       isMonospace: false,
-      hasVerticalAlternates: true,
+      hasVerticalAlternates: isMac,
       subfamilyName: 'Regular',
       weight: 400,
       designer: '常州华文',
@@ -685,7 +755,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
       supportsCJK: true,
       supportsLatin: true,
       isMonospace: false,
-      hasVerticalAlternates: true,
+      hasVerticalAlternates: isMac,
       subfamilyName: 'Regular',
       weight: 400,
       designer: '常州华文',
@@ -779,7 +849,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
       supportsLatin: d.supportsLatin,
       isMonospace: d.isMonospace,
       isVariable: false,
-      hasVerticalAlternates: d.supportsCJK,
+      hasVerticalAlternates: hasVert,
       importedAt: 0,
       variants,
     };

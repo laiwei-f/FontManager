@@ -107,7 +107,7 @@
 
 ### 环境要求
 
-- **Node.js** `20+`
+- **Node.js** `22+`
 - **Rust 工具链**（仅本地编译 Tauri `.exe` 时需要）
 
 ### 本地运行与构建
@@ -128,7 +128,7 @@ npm run build
 
 ## GitHub Actions 云端打包
 
-仓库已预置三条自动化工作流，推送代码至 `main` / `master` 或在 GitHub **Actions** 页面点击 **Run workflow** 即可免配置云端编译并下载成品：
+仓库已预置三条自动化工作流，推送代码至 `main` / `master`、推送 `v*` 版本标签（自动生成 GitHub Release），或在 GitHub **Actions** 页面点击 **Run workflow** 即可免配置云端编译并下载成品：
 
 | 工作流 | 配置文件 | 产物名称 | 特点 |
 | :--- | :--- | :--- | :--- |

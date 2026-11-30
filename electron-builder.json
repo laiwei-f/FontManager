@@ -22,6 +22,7 @@
     "!node_modules/**/*"
   ],
   "win": {
+    "icon": "src-tauri/icons/icon.ico",
     "target": [
       {
         "target": "portable",
