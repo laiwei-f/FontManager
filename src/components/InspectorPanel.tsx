@@ -536,6 +536,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   bodyStyle={{ ...fontStyleProps, fontSize: '20px', lineHeight: 1.7 }}
                   writingMode="vertical"
                   verticalUpright={false}
+                  hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
                   symbolPairing={symbolPairing}
                   className="h-full text-zinc-900 dark:text-zinc-100 whitespace-pre-wrap"
                 />
@@ -753,6 +754,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       }}
                       writingMode={testerWritingMode}
                       verticalUpright={testerUpright}
+                      hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
                       symbolPairing={symbolPairing}
                       mangaEffects={mangaEffects}
                       className={`whitespace-pre-wrap ${

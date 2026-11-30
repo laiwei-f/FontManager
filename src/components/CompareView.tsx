@@ -196,6 +196,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                         }}
                         writingMode={writingMode}
                         verticalUpright={verticalUpright}
+                        hasVerticalAlternates={activeVariant.metadata.hasVerticalAlternates}
                         symbolPairing={symbolPairing}
                         mangaEffects={mangaEffects}
                         className={`whitespace-pre-wrap ${

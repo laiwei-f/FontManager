@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1200" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#09090B" />
+      <stop offset="55%" stop-color="#111115" />
+      <stop offset="100%" stop-color="#18181B" />
+    </linearGradient>
+    <radialGradient id="glowLeft" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(210 110) rotate(35) scale(460 280)">
+      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowRight" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(960 290) rotate(-20) scale(420 260)">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M 36 0 L 0 0 0 36" fill="none" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1" />
+    </pattern>
+    <linearGradient id="cardStroke" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04" />
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="420" rx="20" fill="url(#bgGrad)" />
+  <rect width="1200" height="420" rx="20" fill="url(#grid)" />
+  <rect width="1200" height="420" rx="20" fill="url(#glowLeft)" />
+  <rect width="1200" height="420" rx="20" fill="url(#glowRight)" />
+  <rect x="0.75" y="0.75" width="1198.5" height="418.5" rx="19.25" stroke="#27272A" stroke-width="1.5" />
+
+  <!-- Left Brand & Copy -->
+  <g transform="translate(64, 62)">
+    <!-- Brand Mark -->
+    <rect x="0" y="0" width="44" height="44" rx="11" fill="#FAFAFA" />
+    <text x="22" y="30" text-anchor="middle" fill="#09090B" font-family="'Noto Serif SC', 'Songti SC', 'SimSun', serif" font-size="24" font-weight="700">字</text>
+    <text x="60" y="21" fill="#FAFAFA" font-family="'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" letter-spacing="0.4">字览 TypeFolio</text>
+    <text x="60" y="39" fill="#A1A1AA" font-family="'JetBrains Mono', monospace" font-size="11.5" letter-spacing="1.2">LOCAL FONT &amp; VERTICAL TYPESETTING STUDIO</text>
+
+    <!-- Main Headline -->
+    <text x="0" y="122" fill="#FAFAFA" font-family="'Noto Serif SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="40" font-weight="700" letter-spacing="-0.5">本地字体预览与竖排工作台</text>
+    <text x="0" y="160" fill="#A1A1AA" font-family="'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16" font-weight="400">零拷贝路径加载 · 竖排标点视觉居中 · 双字体符号混排 · 样张对比</text>
+
+    <!-- Feature Chips -->
+    <g transform="translate(0, 204)">
+      <rect x="0" y="0" width="118" height="32" rx="8" fill="#18181B" stroke="#3F3F46" />
+      <text x="59" y="20" text-anchor="middle" fill="#E4E4E7" font-family="'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5">竖排标点居中</text>
+
+      <rect x="130" y="0" width="128" height="32" rx="8" fill="#18181B" stroke="#3F3F46" />
+      <text x="194" y="20" text-anchor="middle" fill="#E4E4E7" font-family="'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5">漫嵌气泡与描边</text>
+
+      <rect x="270" y="0" width="132" height="32" rx="8" fill="#18181B" stroke="#3F3F46" />
+      <text x="336" y="20" text-anchor="middle" fill="#E4E4E7" font-family="'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5">零拷贝本地路径</text>
+
+      <rect x="414" y="0" width="122" height="32" rx="8" fill="#18181B" stroke="#3F3F46" />
+      <text x="475" y="20" text-anchor="middle" fill="#E4E4E7" font-family="'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5">Tauri / Electron</text>
+    </g>
+
+    <!-- Bottom Spec Line -->
+    <g transform="translate(0, 272)">
+      <line x1="0" y1="0" x2="540" y2="0" stroke="#27272A" stroke-width="1" />
+      <text x="0" y="26" fill="#71717A" font-family="'JetBrains Mono', monospace" font-size="12">SUPPORTED: .TTF · .OTF · .WOFF · .WOFF2 · .TTC</text>
+    </g>
+  </g>
+
+  <!-- Right Mock Specimen Cards -->
+  <!-- Card 1: Vertical Specimen Card -->
+  <g transform="translate(698, 48)">
+    <rect x="0" y="0" width="212" height="324" rx="14" fill="#141418" stroke="url(#cardStroke)" stroke-width="1.2" />
+    <!-- Card Header -->
+    <text x="18" y="28" fill="#FAFAFA" font-family="'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13" font-weight="600">思源宋体</text>
+    <text x="18" y="45" fill="#71717A" font-family="'JetBrains Mono', monospace" font-size="10.5">Noto Serif SC · OTF</text>
+    <rect x="156" y="16" width="40" height="20" rx="5" fill="#27272A" />
+    <text x="176" y="30" text-anchor="middle" fill="#FBBF24" font-family="'PingFang SC', sans-serif" font-size="10.5">竖排</text>
+    <line x1="16" y1="58" x2="196" y2="58" stroke="#27272A" stroke-width="1" />
+
+    <!-- Vertical Column 1 (Rightmost) -->
+    <g fill="#F4F4F5" font-family="'Noto Serif SC', 'Songti SC', serif" font-size="22" text-anchor="middle">
+      <text x="162" y="96">山</text>
+      <text x="162" y="126">中</text>
+      <text x="162" y="156">何</text>
+      <text x="162" y="186">事</text>
+      <text x="162" y="212" fill="#A1A1AA">？</text>
+      <text x="162" y="242">松</text>
+      <text x="162" y="272">花</text>
+    </g>
+    <!-- Vertical Column 2 -->
+    <g fill="#E4E4E7" font-family="'Noto Serif SC', 'Songti SC', serif" font-size="22" text-anchor="middle">
+      <text x="116" y="96">釀</text>
+      <text x="116" y="126">酒</text>
+      <text x="116" y="150" fill="#A1A1AA">，</text>
+      <text x="116" y="180">春</text>
+      <text x="116" y="210">水</text>
+      <text x="116" y="240">煎</text>
+      <text x="116" y="270">茶</text>
+    </g>
+    <!-- Vertical Column 3 (Manga Punctuation Demo) -->
+    <g fill="#D4D4D8" font-family="'Noto Serif SC', 'Songti SC', serif" font-size="22" text-anchor="middle">
+      <text x="70" y="96" fill="#818CF8">「</text>
+      <text x="70" y="126">趁</text>
+      <text x="70" y="156">熱</text>
+      <text x="70" y="186">吃</text>
+      <text x="70" y="214" fill="#818CF8">⋮</text>
+      <text x="70" y="242">⋮</text>
+      <text x="70" y="272" fill="#818CF8">」</text>
+    </g>
+
+    <!-- Footer -->
+    <line x1="16" y1="292" x2="196" y2="292" stroke="#27272A" stroke-width="1" />
+    <text x="18" y="311" fill="#71717A" font-family="'JetBrains Mono', monospace" font-size="10">Regular · 36px · 1.6x</text>
+  </g>
+
+  <!-- Card 2: Manga Bubble / Compare Card -->
+  <g transform="translate(932, 72)">
+    <rect x="0" y="0" width="208" height="296" rx="14" fill="#141418" stroke="url(#cardStroke)" stroke-width="1.2" />
+    <text x="18" y="28" fill="#FAFAFA" font-family="'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13" font-weight="600">字形对比 · 漫嵌</text>
+    <text x="18" y="45" fill="#71717A" font-family="'JetBrains Mono', monospace" font-size="10.5">Inspector &amp; Bubble</text>
+    <line x1="16" y1="58" x2="192" y2="58" stroke="#27272A" stroke-width="1" />
+
+    <!-- Oval Bubble Preview -->
+    <ellipse cx="104" cy="136" rx="74" ry="58" fill="#FAFAFA" stroke="#27272A" stroke-width="2" />
+    <g fill="#09090B" font-family="'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="17" font-weight="700" text-anchor="middle">
+      <text x="124" y="114">真</text>
+      <text x="124" y="136">的</text>
+      <text x="124" y="158">吗</text>
+      <text x="124" y="178">！？</text>
+      <text x="84" y="118">太</text>
+      <text x="84" y="140">好</text>
+      <text x="84" y="162">了</text>
+      <text x="84" y="182" fill="#E11D48">♡</text>
+    </g>
+
+    <!-- Metadata Pills -->
+    <rect x="18" y="214" width="80" height="24" rx="6" fill="#1F1F26" stroke="#2E2E38" />
+    <text x="58" y="230" text-anchor="middle" fill="#D4D4D8" font-family="'JetBrains Mono', monospace" font-size="10.5">vert ✓</text>
+
+    <rect x="108" y="214" width="82" height="24" rx="6" fill="#1F1F26" stroke="#2E2E38" />
+    <text x="149" y="230" text-anchor="middle" fill="#D4D4D8" font-family="'JetBrains Mono', monospace" font-size="10.5">CJK · 20k</text>
+
+    <rect x="18" y="248" width="172" height="28" rx="7" fill="#27272A" />
+    <text x="104" y="266" text-anchor="middle" fill="#FAFAFA" font-family="'PingFang SC', sans-serif" font-size="11.5">双字体符号配对 · 白描边 2px</text>
+  </g>
+</svg>

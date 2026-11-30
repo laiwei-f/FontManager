@@ -586,6 +586,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
     isMonospace: boolean;
     subfamilyName: string;
     weight: number;
+    hasVerticalAlternates?: boolean;
     description: string;
     designer: string;
     styles?: Array<{ label: string; weight: number; italic?: boolean }>;
@@ -599,6 +600,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
       supportsCJK: true,
       supportsLatin: true,
       isMonospace: false,
+      hasVerticalAlternates: true,
       subfamilyName: 'Regular',
       weight: 400,
       designer: 'Adobe & Google',
@@ -618,6 +620,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
       supportsCJK: true,
       supportsLatin: true,
       isMonospace: false,
+      hasVerticalAlternates: true,
       subfamilyName: 'Regular',
       weight: 400,
       designer: 'Adobe & Google',
@@ -637,6 +640,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
       supportsCJK: true,
       supportsLatin: true,
       isMonospace: false,
+      hasVerticalAlternates: false,
       subfamilyName: 'Regular',
       weight: 400,
       designer: '李小薇 / ZCOOL',
@@ -651,6 +655,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
       supportsCJK: true,
       supportsLatin: true,
       isMonospace: false,
+      hasVerticalAlternates: false,
       subfamilyName: 'Regular',
       weight: 400,
       designer: '马善政',
@@ -665,6 +670,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
       supportsCJK: true,
       supportsLatin: true,
       isMonospace: false,
+      hasVerticalAlternates: true,
       subfamilyName: 'Regular',
       weight: 400,
       designer: '常州华文',
@@ -679,6 +685,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
       supportsCJK: true,
       supportsLatin: true,
       isMonospace: false,
+      hasVerticalAlternates: true,
       subfamilyName: 'Regular',
       weight: 400,
       designer: '常州华文',
@@ -693,6 +700,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
       supportsCJK: false,
       supportsLatin: true,
       isMonospace: false,
+      hasVerticalAlternates: false,
       subfamilyName: 'Medium',
       weight: 500,
       designer: 'Claus Eggers Sørensen',
@@ -712,6 +720,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
       supportsCJK: false,
       supportsLatin: true,
       isMonospace: true,
+      hasVerticalAlternates: false,
       subfamilyName: 'Regular',
       weight: 400,
       designer: 'JetBrains',
@@ -725,6 +734,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
 
   return defs.map((d) => {
     const styles = d.styles ?? [{ label: d.subfamilyName, weight: d.weight }];
+    const hasVert = Boolean(d.hasVerticalAlternates);
     const variants: FontStyleVariant[] = styles.map((st, idx) => ({
       id: `${d.id}_v${idx}`,
       cssFamily: d.cssFamily,
@@ -752,7 +762,7 @@ export function createBuiltinStarterFonts(): FontFamilyItem[] {
         isItalic: Boolean(st.italic),
         isMonospace: d.isMonospace,
         isVariable: false,
-        hasVerticalAlternates: d.supportsCJK,
+        hasVerticalAlternates: hasVert,
         supportsCJK: d.supportsCJK,
         supportsLatin: d.supportsLatin,
       },

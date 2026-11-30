@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { MangaEffectConfig, WritingMode } from '../types/font';
 import {
   clearVerticalPunctMetricsCache,
+  getRotatedVerticalSymbolShiftX,
   getVerticalPunctMetrics,
 } from '../utils/verticalPunctMetrics';
 
@@ -24,6 +25,7 @@ interface SpecimenTextRendererProps {
   bodyStyle: React.CSSProperties;
   writingMode: WritingMode;
   verticalUpright: boolean;
+  hasVerticalAlternates?: boolean;
   symbolPairing?: {
     enabled: boolean;
     cssFamily?: string;
@@ -40,6 +42,7 @@ export const SpecimenTextRenderer: React.FC<SpecimenTextRendererProps> = ({
   bodyStyle,
   writingMode,
   verticalUpright,
+  hasVerticalAlternates = false,
   symbolPairing,
   mangaEffects,
   className = '',
@@ -183,7 +186,7 @@ export const SpecimenTextRenderer: React.FC<SpecimenTextRendererProps> = ({
               position: manualOffsetEm !== 0 ? 'relative' : undefined,
               left: manualOffsetEm !== 0 ? `${manualOffsetEm}em` : undefined,
               marginTop: '-0.04em',
-              marginBottom: '-0.2em',
+              marginBottom: '-0.18em',
             }}
           >
             {sub}
@@ -199,7 +202,7 @@ export const SpecimenTextRenderer: React.FC<SpecimenTextRendererProps> = ({
               ...symbolBaseStyle,
               position: manualOffsetEm !== 0 ? 'relative' : undefined,
               left: manualOffsetEm !== 0 ? `${manualOffsetEm}em` : undefined,
-              marginTop: '-0.2em',
+              marginTop: '-0.18em',
               marginBottom: '-0.04em',
             }}
           >
@@ -209,15 +212,33 @@ export const SpecimenTextRenderer: React.FC<SpecimenTextRendererProps> = ({
       }
 
       if (CONTINUOUS_DASH_RE.test(sub)) {
+        // Fonts with native OpenType `vert` already center vertical ellipsis/dashes;
+        // only apply rotation fallback centering when the font lacks `vert`.
+        const useNativeVert = hasVerticalAlternates || isPairedSymbolToken;
+        const rotatedShiftX = useNativeVert
+          ? 0
+          : getRotatedVerticalSymbolShiftX({
+              char: sub[0],
+              symbolFontFamily: symFontFamily,
+              symbolFontWeight: symFontWeight,
+              symbolFontStyle: bodyFontStyle,
+            });
+        const totalLeftEm = Number(
+          (rotatedShiftX + manualOffsetEm).toFixed(3)
+        );
         return (
           <span
             key={`${keyPrefix}-${subIdx}`}
             style={{
               ...symbolBaseStyle,
-              position: manualOffsetEm !== 0 ? 'relative' : undefined,
-              left: manualOffsetEm !== 0 ? `${manualOffsetEm}em` : undefined,
-              marginTop: '-0.06em',
-              marginBottom: '-0.06em',
+              textOrientation: 'mixed',
+              fontFeatureSettings: useNativeVert
+                ? '"vert" 1, "vrt2" 1'
+                : '"vert" 0, "vrt2" 0',
+              position: totalLeftEm !== 0 ? 'relative' : undefined,
+              left: totalLeftEm !== 0 ? `${totalLeftEm}em` : undefined,
+              marginTop: '-0.04em',
+              marginBottom: '-0.04em',
             }}
           >
             {sub}

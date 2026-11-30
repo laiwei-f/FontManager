@@ -6,8 +6,9 @@ export interface VerticalPunctMetrics {
 
 interface GlyphBox {
   centerX: number;
-  minY: number;
-  maxY: number;
+  centerY: number;
+  width: number;
+  height: number;
 }
 
 const CANVAS_SIZE = 128;
@@ -15,6 +16,7 @@ const SAMPLE_FONT_SIZE = 64;
 const CENTER_COORD = CANVAS_SIZE / 2;
 
 const metricsCache = new Map<string, VerticalPunctMetrics>();
+const rotatedMetricsCache = new Map<string, number>();
 const refBoxCache = new Map<string, GlyphBox>();
 
 let sharedCanvas: HTMLCanvasElement | null = null;
@@ -69,8 +71,9 @@ function measureGlyphInkBox(
 
   return {
     centerX: (minX + maxX) / 2,
-    minY,
-    maxY,
+    centerY: (minY + maxY) / 2,
+    width: maxX - minX + 1,
+    height: maxY - minY + 1,
   };
 }
 
@@ -86,8 +89,9 @@ function getReferenceIdeographBox(
   const box = measureGlyphInkBox('中', fontFamily, fontWeight, fontStyle) ||
     measureGlyphInkBox('永', fontFamily, fontWeight, fontStyle) || {
       centerX: CENTER_COORD,
-      minY: CENTER_COORD - SAMPLE_FONT_SIZE * 0.45,
-      maxY: CENTER_COORD + SAMPLE_FONT_SIZE * 0.45,
+      centerY: CENTER_COORD,
+      width: SAMPLE_FONT_SIZE * 0.85,
+      height: SAMPLE_FONT_SIZE * 0.85,
     };
 
   refBoxCache.set(key, box);
@@ -96,6 +100,7 @@ function getReferenceIdeographBox(
 
 export function clearVerticalPunctMetricsCache(): void {
   metricsCache.clear();
+  rotatedMetricsCache.clear();
   refBoxCache.clear();
 }
 
@@ -141,40 +146,88 @@ export function getVerticalPunctMetrics(params: {
   if (!glyphBox) {
     const fallback: VerticalPunctMetrics = {
       shiftXEm: 0,
-      marginTopEm: -0.1,
-      marginBottomEm: -0.1,
+      marginTopEm: -0.06,
+      marginBottomEm: -0.06,
     };
     metricsCache.set(cacheKey, fallback);
     return fallback;
   }
 
+  // Horizontal centering across the vertical column (pure X-axis, immune to vertical baseline differences)
   const shiftXEm = clamp(
     (refBox.centerX - glyphBox.centerX) / SAMPLE_FONT_SIZE,
-    -0.46,
-    0.46
+    -0.42,
+    0.42
   );
 
-  const cellTop = refBox.minY;
-  const cellBottom = refBox.maxY;
-  const emptyTopEm = Math.max(0, (glyphBox.minY - cellTop) / SAMPLE_FONT_SIZE);
-  const emptyBottomEm = Math.max(
-    0,
-    (cellBottom - glyphBox.maxY) / SAMPLE_FONT_SIZE
-  );
-
-  // Target breathing room around vertical punctuation: tight & balanced
+  // Determine vertical spacing trim gently without `top` shifting (prevents overlapping previous glyph)
   const isSmallDot = char === '，' || char === '。' || char === '、';
-  const targetPadEm = isSmallDot ? 0.12 : 0.08;
+  let marginTopEm = -0.06;
+  let marginBottomEm = -0.06;
 
-  const marginTopEm = clamp(-(emptyTopEm - targetPadEm), -0.58, 0.04);
-  const marginBottomEm = clamp(-(emptyBottomEm - targetPadEm), -0.58, 0.04);
+  if (isSmallDot) {
+    const isBottomHeavy = glyphBox.centerY > refBox.centerY + SAMPLE_FONT_SIZE * 0.12;
+    if (isBottomHeavy) {
+      // Simplified Chinese bottom-left punctuation: lots of empty space above, small space below
+      marginTopEm = -0.26;
+      marginBottomEm = -0.02;
+    } else {
+      // Already centered punctuation (e.g. Traditional Chinese): equal breathing room above & below
+      marginTopEm = -0.14;
+      marginBottomEm = -0.14;
+    }
+  }
 
   const result: VerticalPunctMetrics = {
     shiftXEm: Number(shiftXEm.toFixed(3)),
-    marginTopEm: Number(marginTopEm.toFixed(3)),
-    marginBottomEm: Number(marginBottomEm.toFixed(3)),
+    marginTopEm,
+    marginBottomEm,
   };
 
   metricsCache.set(cacheKey, result);
   return result;
+}
+
+/**
+ * For 90deg clockwise rotated symbols in vertical-rl without native OpenType `vert` alternates,
+ * measure offset relative to the glyph's own em-cell center (`CENTER_COORD`) to avoid Latin/CJK baseline skew.
+ */
+export function getRotatedVerticalSymbolShiftX(params: {
+  char: string;
+  symbolFontFamily: string;
+  symbolFontWeight?: string | number;
+  symbolFontStyle?: string;
+}): number {
+  const {
+    char,
+    symbolFontFamily,
+    symbolFontWeight = 400,
+    symbolFontStyle = 'normal',
+  } = params;
+
+  const cacheKey = `rot|${char}|${symbolFontFamily}|${symbolFontWeight}|${symbolFontStyle}`;
+  const cached = rotatedMetricsCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const glyphBox = measureGlyphInkBox(
+    char,
+    symbolFontFamily,
+    symbolFontWeight,
+    symbolFontStyle
+  );
+
+  if (!glyphBox) {
+    rotatedMetricsCache.set(cacheKey, 0);
+    return 0;
+  }
+
+  const shiftXEm = Number(
+    clamp(
+      (glyphBox.centerY - CENTER_COORD) / SAMPLE_FONT_SIZE,
+      -0.28,
+      0.28
+    ).toFixed(3)
+  );
+  rotatedMetricsCache.set(cacheKey, shiftXEm);
+  return shiftXEm;
 }
